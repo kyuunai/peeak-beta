@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(PEEAK/*.py)",
+      "Edit(PEEAK/*.pyw)",
+      "Edit(PEEAK/*.json)",
+      "Edit(PEEAK/*.md)",
+      "Edit(PEEAK/VERSION)",
+      "Edit(PEEAK/web/**)",
+      "Edit(PEEAK/icon/**)",
+      "Edit(PEEAK/lab/**)",
+      "Edit(PEEAK/packaging/**)",
+      "Edit(PEEAK/app/**)",
+      "Edit(tools/**)",
+      "Edit(skills/**)",
+      "Edit(.claude/**)"
+    ]
+  }
+}

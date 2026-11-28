@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+  <title>peeak. - two eyes peeking over a ledge (made by kyu, 2026-11-20)</title>
+  <rect x="4" y="4" width="92" height="92" rx="22" fill="#111111"/>
+  <path d="M22 36 Q34 30 46 36 M54 36 Q66 30 78 36" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round"/>
+  <circle cx="34" cy="57" r="14" fill="#ffffff"/>
+  <circle cx="66" cy="57" r="14" fill="#ffffff"/>
+  <circle cx="37" cy="52" r="6.5" fill="#111111"/>
+  <circle cx="69" cy="52" r="6.5" fill="#ff4d5a"/>
+  <circle cx="35" cy="50" r="1.8" fill="#ffffff"/>
+  <circle cx="67" cy="50" r="1.8" fill="#ffffff"/>
+  <path d="M4 64 H96 V74 Q96 96 74 96 H26 Q4 96 4 74 Z" fill="#232323"/>
+</svg>

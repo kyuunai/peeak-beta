@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pot designs · peeak. lab</title>
+<!-- peeak. lab (2026-11-21). The user: "a little pop-up ... in the bottom right like a pot in a stove, with an animation per
+     percentage of when a job is about to be done ... 0-50% a light boil, then 50-75% boil where the lid is rattling, then
+     75-100% boiling over and the lid is jumping around, then it settles when a job is done, paired with the notification
+     ping ... test it in an environment that wont affect the current state of peeak."; "let the design of it match the ui
+     design of peeak. in the menu, minimalist and simple, like a vector"; "can you give me several designs to choose from?"
+     A page on its own: peeak. never loads it, and it reads or writes nothing of peeak.'s. The progress here is simulated.
+     Five designs, one engine: every pot follows the same progress, each with its own lid and steam. Every colour is one of
+     peeak.'s palette tokens, so each design follows the palette like the rest of the app. -->
+<style>
+/* peeak.'s palettes (the base tokens from web\index.html); Default dark first */
+:root,[data-pal="default"]{--bg:#0f1115;--panel:#171a21;--panel2:#1e222b;--line:#2a2f3a;--text:#e7e9ee;--muted:#9ea7b8;--accent:#6c8cff;--brand:#ff4d5a;--open:#ffb547;--done:#3ccf8e;--shadow:rgba(0,0,0,.55)}
+[data-pal="mono"]{--bg:#0e0e0e;--panel:#161616;--panel2:#202020;--line:#303030;--text:#ececec;--muted:#9a9a9a;--accent:#d6d6d6;--brand:#ffffff;--open:#a6a6a6;--done:#6c6c6c}
+[data-pal="light"]{--bg:#eef0f4;--panel:#ffffff;--panel2:#f3f5f8;--line:#d5dae3;--text:#1b1f27;--muted:#5b6474;--accent:#3d5afe;--brand:#e5303e;--open:#b06f00;--done:#16895a;--shadow:rgba(20,30,50,.18)}
+[data-pal="contrast"]{--bg:#000000;--panel:#000000;--panel2:#0d0d0d;--line:#9a9a9a;--text:#ffffff;--muted:#dedede;--accent:#00e5ff;--brand:#ff3355;--open:#ffb000;--done:#00e676}
+[data-pal="charcoal"]{--bg:#121212;--panel:#1b1b1b;--panel2:#252525;--line:#323232;--text:#e9e9e9;--muted:#9d9d9d;--accent:#20c4d8;--brand:#20c4d8}
+[data-pal="pastel"]{--bg:#f4f1f9;--panel:#fdfcff;--panel2:#f0ebf8;--line:#e0d8ee;--text:#2e2a3a;--muted:#776f8c;--accent:#8b6ee0;--brand:#e06a8a;--open:#c27f1e;--done:#2f9c75;--shadow:rgba(60,40,90,.16)}
+/* the pots' own colours, all worked out from the tokens */
+:root{--pot:var(--brand);--pot-dark:color-mix(in srgb,var(--brand) 72%,#000);--lid:color-mix(in srgb,var(--muted) 78%,var(--panel));
+  --lid-dark:color-mix(in srgb,var(--muted) 52%,var(--panel));--knob:var(--text);--flame:var(--open);--flame-in:color-mix(in srgb,var(--open) 38%,#fff);
+  --water:color-mix(in srgb,var(--accent) 48%,#fff);--foam:color-mix(in srgb,var(--text) 7%,#fff);--steam:var(--muted);--on-pot:#ffffff;
+  --cas:var(--accent);--cas-dark:color-mix(in srgb,var(--accent) 66%,#000);--cas-lid:color-mix(in srgb,var(--accent) 50%,#fff);
+  --eye:#ffffff;--pupil:#15171c;--pupil2:var(--brand)}
+/* Monochrome's brand colour is white (white foam would vanish on a white pot): greys there */
+:root[data-pal="mono"]{--pot:#8d8d8d;--pot-dark:#5e5e5e;--lid:#c9c9c9;--lid-dark:#9c9c9c;--cas:#8d8d8d;--cas-dark:#5e5e5e;--cas-lid:#c9c9c9;--on-pot:#161616;--pupil2:#15171c}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+button,select,input{font:inherit;color:inherit}
+.lab{max-width:1040px;margin:0 auto;padding:26px 24px 250px}
+h1{margin:0;font-size:22px;font-weight:650;letter-spacing:-.01em}
+h1 .dot{color:var(--brand)}
+h1 small{font-weight:400;color:var(--muted);font-size:inherit}
+.sub{margin:6px 0 0;color:var(--muted);max-width:720px}
+.bar{position:sticky;top:0;z-index:3;margin:16px -8px 0;padding:10px 8px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row + .row{margin-top:8px}
+.btn{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--panel)}
+.btn.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,var(--panel2))}
+.btn:disabled{opacity:.45;cursor:default}
+.btn:disabled:hover{border-color:var(--line)}
+input[type=range]{flex:1;min-width:160px;accent-color:var(--accent)}
+select{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 8px}
+.pct{font:600 15px ui-monospace,Consolas,monospace;min-width:48px;text-align:right}
+.muted{color:var(--muted)}
+.stagechip{font-size:13px;padding:3px 10px;border-radius:999px;background:var(--panel2)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin-top:14px}
+.design{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;transition:border-color .2s,box-shadow .2s}
+.design.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.design h2{margin:2px 0 0;font-size:15px;font-weight:600;align-self:stretch;text-align:left;display:flex;align-items:center;gap:8px}
+.design h2 b{display:inline-flex;width:22px;height:22px;border-radius:6px;background:var(--panel2);align-items:center;justify-content:center;font-size:12px}
+.design p{margin:0 0 4px;align-self:stretch;text-align:left;font-size:12.5px;color:var(--muted)}
+.design svg{width:100%;max-width:230px;height:auto;overflow:visible}
+.design .dl{font-size:13px;font-weight:600}
+.design .btn{margin-top:8px}
+/* the pop-up (actual size), bottom right like it would be in peeak.: the design you try goes in it */
+.potpop{position:fixed;right:20px;bottom:20px;z-index:5;width:196px;background:var(--panel);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 14px 38px var(--shadow);padding:8px 12px 12px;transition:transform .45s cubic-bezier(.2,.9,.3,1.15),opacity .35s ease}
+.potpop.hide{transform:translateY(24px) scale(.96);opacity:0;pointer-events:none}
+.potpop svg{display:block;width:150px;height:auto;margin:0 auto 2px;overflow:visible}
+.pjob{font-weight:600;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:16px}
+.pstep{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pstate{display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-top:5px}
+.pstate span{color:var(--muted)}
+.pstate b{font-variant-numeric:tabular-nums;font-weight:600}
+.pbar{display:block;height:4px;border-radius:999px;background:var(--panel2);overflow:hidden;margin-top:5px}
+.pbar i{display:block;height:100%;width:0;border-radius:999px;background:var(--accent);transition:background .4s}
+.px{position:absolute;top:6px;right:8px;width:20px;height:20px;border:none;background:none;color:var(--muted);cursor:pointer;border-radius:5px;font-size:15px;line-height:1}
+.px:hover{background:var(--panel2);color:var(--text)}
+.pdone{position:absolute;top:10px;left:12px;width:26px;height:26px;border-radius:50%;background:var(--done);color:var(--panel);font-weight:800;
+  display:flex;align-items:center;justify-content:center;font-size:15px;transform:scale(0)}
+.pdone.show{animation:pop .55s cubic-bezier(.2,1.6,.4,1) forwards}
+@keyframes pop{0%{transform:scale(0) rotate(-20deg)}100%{transform:scale(1) rotate(0)}}
+.reshow{position:fixed;right:20px;bottom:20px;z-index:4}
+.toast{position:fixed;top:16px;right:16px;z-index:6;width:300px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--done);
+  border-radius:10px;box-shadow:0 10px 28px var(--shadow);padding:10px 12px;transform:translateX(120%);transition:transform .45s cubic-bezier(.2,.9,.3,1.1)}
+.toast.show{transform:none}
+.toast b{display:block;font-size:13px}
+.toast span{font-size:12px;color:var(--muted)}
+/* several jobs at once: one stove with a pot per job, or a small card per job; three at most, then +N */
+.multi{position:fixed;right:20px;bottom:20px;z-index:5;transition:opacity .3s}
+.multi.hide{opacity:0;pointer-events:none}
+.mstove{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 38px var(--shadow);padding:10px 12px 10px;min-width:210px}
+.mh{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;font-weight:600}
+.mh span{color:var(--muted);font-weight:400}
+.mrow{display:flex;gap:2px;align-items:flex-end;margin-top:2px}
+.mpot{width:86px;display:flex;flex-direction:column;align-items:center;cursor:pointer;border-radius:10px;padding:0 0 4px;transition:background .2s,opacity .4s,transform .4s}
+.mpot:hover,.mpot.sel{background:var(--panel2)}
+.mpot svg{width:82px;height:auto;overflow:visible}
+.mpot b{font-size:11.5px;font-weight:600;margin-top:-2px}
+.mpot em{font-style:normal;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.mpot.done em{color:var(--done);font-weight:700}
+.mmore{align-self:center;font-size:12px;padding:4px 9px;border-radius:999px;background:var(--panel2);color:var(--muted);margin:0 2px 18px 4px;white-space:nowrap}
+.mdet{margin-top:4px;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:290px}
+.mdet b{color:var(--text);font-weight:600}
+.mstack{display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.mmorebar{font-size:12px;padding:5px 11px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--muted);box-shadow:0 6px 18px var(--shadow)}
+.mcard{display:flex;align-items:center;gap:8px;width:252px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 26px var(--shadow);
+  padding:4px 12px 4px 6px;transition:opacity .4s,transform .4s}
+.mcard svg{width:60px;height:auto;flex:none;overflow:visible}
+.mcard .mt{flex:1;min-width:0}
+.mcard .mt b{display:block;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mcard .mt span{display:block;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mcard .pbar{margin-top:4px}
+.mcard em{font-style:normal;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;min-width:30px;text-align:right}
+.mcard.done em{color:var(--done)}
+.leaving{opacity:0 !important;transform:translateY(10px) scale(.92)}
+/* the pots */
+.stove{fill:var(--line)} .flame{fill:var(--flame)} .flame-in{fill:var(--flame-in)}
+.pot-body{fill:var(--pot)} .pot-dark{fill:var(--pot-dark)} .shine{fill:none;stroke:#fff;stroke-opacity:.3;stroke-width:4;stroke-linecap:round}
+.lid{fill:var(--lid)} .lid-dark{fill:var(--lid-dark)} .knob{fill:var(--knob)} .lid-shine{fill:none;stroke:#fff;stroke-opacity:.32;stroke-width:2.6;stroke-linecap:round}
+.water{fill:var(--water)} .bub{fill:none;stroke:var(--water);stroke-width:1.6} .drop{fill:var(--water)}
+.foam{fill:var(--foam)} .drip{stroke:var(--foam);stroke-width:5;stroke-linecap:round}
+.steam path{fill:none;stroke:var(--steam);stroke-width:2.6;stroke-linecap:round}
+.shake{fill:none;stroke:var(--muted);stroke-width:2.2;stroke-linecap:round}
+/* B · line */
+.ln{fill:none;stroke:var(--text);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.ln-fill{fill:var(--panel);stroke:var(--text);stroke-width:2.6;stroke-linejoin:round}
+.ln-accent{fill:none;stroke:var(--brand);stroke-width:2.6;stroke-linecap:round}
+.flame-ln{fill:none;stroke:var(--flame);stroke-width:2.2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.bub-ln{fill:none;stroke:var(--accent);stroke-width:1.8} .drop-ln{fill:none;stroke:var(--accent);stroke-width:1.6}
+.foam-ln{fill:var(--panel);stroke:var(--text);stroke-width:2} .drip-ln{stroke:var(--text);stroke-width:2.4;stroke-linecap:round}
+/* C · peeking */
+.inside{fill:color-mix(in srgb,var(--pot-dark) 55%,#000)} .eye{fill:var(--eye)} .pupil{fill:var(--pupil)} .pupil2{fill:var(--pupil2)}
+.happy{fill:none;stroke:var(--eye);stroke-width:2.8;stroke-linecap:round}
+/* D · badge */
+.badge{fill:var(--brand)} .ring-track{fill:none;stroke:var(--line);stroke-width:6} .ring{fill:none;stroke-width:6;stroke-linecap:round;transition:stroke .4s}
+.gl{fill:none;stroke:var(--on-pot);stroke-width:3.6;stroke-linecap:round;stroke-linejoin:round}
+.gl-fill{fill:var(--brand);stroke:var(--on-pot);stroke-width:3.6;stroke-linejoin:round}
+.gl-flame{fill:var(--open)} .gl-foam{fill:var(--on-pot)} .gl-drip{stroke:var(--on-pot);stroke-width:5;stroke-linecap:round}
+.gl-bub{fill:none;stroke:var(--on-pot);stroke-width:2} .gl-drop{fill:var(--on-pot)}
+.d-badge .steam path{stroke:var(--on-pot);stroke-width:3.4} .d-badge .shake{stroke:var(--on-pot);stroke-width:3.2}
+/* ★ · the user's pick (2026-11-21: "the badge design for the background but the pot design is from b the line one"): the badge's
+   ring and a neutral disc, with the line pot inside (on a red disc the line pot's red band would vanish) */
+.disc{fill:var(--panel2);stroke:var(--line);stroke-width:1.5}
+.d-badgeline .ln,.d-badgeline .ln-fill,.d-badgeline .ln-accent{stroke-width:3.6}
+.d-badgeline .ln-fill,.d-badgeline .foam-ln{fill:var(--panel2)}
+.d-badgeline .foam-ln{stroke-width:2.8} .d-badgeline .drip-ln{stroke-width:3.4} .d-badgeline .bub-ln{stroke-width:2.4} .d-badgeline .drop-ln{stroke-width:2.2}
+.d-badgeline .steam path{stroke-width:3.4} .d-badgeline .shake{stroke-width:3}
+.design .pick{font-size:11px;font-weight:600;color:var(--accent);margin-left:auto}
+/* E · round */
+.cas{fill:var(--cas)} .cas-dark{fill:var(--cas-dark)} .cas-lid{fill:var(--cas-lid)} .cas-handle{fill:none;stroke:var(--cas-dark);stroke-width:4.5}
+</style>
+</head>
+<body>
+<main class="lab">
+  <h1>Pot designs <small>· peeak<span class="dot">.</span> lab</small></h1>
+  <p class="sub">★ is your pick: the badge's ring and disc with the line pot inside. It's in the corner and in "Several jobs at once" below. A to E are the first five, kept to compare. All are flat and in peeak.'s own colours, and they follow the same test job. Nothing here touches peeak. or its files.</p>
+  <div class="bar"><div class="card">
+    <div class="row">
+      <button class="btn primary" id="run">▶ Run a test job</button>
+      <select id="dur" title="How long the test job takes"><option value="12">12 s</option><option value="24" selected>24 s</option><option value="45">45 s</option></select>
+      <button class="btn" id="pause" disabled>⏸ Pause</button>
+      <input type="range" id="slider" min="0" max="100" value="0" aria-label="Progress"><span class="pct" id="pct">0%</span>
+      <span class="stagechip" id="chip">Light boil</span>
+    </div>
+    <div class="row">
+      <button class="btn" data-go="25">25%</button><button class="btn" data-go="60">60%</button><button class="btn" data-go="90">90%</button>
+      <button class="btn" id="finish">✓ Finish now</button><button class="btn" id="reset">↺ Reset</button>
+      <span style="flex:1"></span>
+      <label for="pal" class="muted" style="font-size:13px">Palette</label>
+      <select id="pal"><option value="default">Default dark</option><option value="mono">Monochrome</option><option value="light">Light</option><option value="contrast">High contrast</option><option value="charcoal">Charcoal</option><option value="pastel">Pastel</option></select>
+      <button class="btn on" id="snd" aria-pressed="true">🔔 Ping on</button>
+      <button class="btn" id="calm" aria-pressed="false" title="Less movement: the lid rattles but never jumps">Reduce motion</button>
+    </div>
+    <!-- several jobs at once (user, 2026-11-21: "what if we start multiple jobs, how are we going to add animation for each";
+         "i wanna see and test it in multiple jobs too"): each job its own pot in the corner, at its own pace -->
+    <div class="row">
+      <b style="font-size:13px">Several jobs</b>
+      <button class="btn primary" id="m3" title="Starts three jobs a second apart, each with its own pace">▶ Start 3 jobs</button>
+      <button class="btn" id="madd" title="One more job (three show, the rest are +N)">+ Add a job</button>
+      <button class="btn" id="mclear">Clear</button>
+      <span style="flex:1"></span>
+      <span class="muted" style="font-size:13px">Corner</span>
+      <button class="btn on" data-lay="stove" title="One card, the pots side by side on one stove (up to 3, then +N); the user's pick, 2026-11-21">★ One stove</button>
+      <button class="btn" data-lay="stack" title="A small card per job, stacked (up to 3, then +N)">A card per job</button>
+    </div>
+  </div></div>
+  <div class="grid" id="grid"></div>
+  <p class="muted" style="margin:14px 2px 0;font-size:12.5px">Several jobs: each job gets its own pot in the corner, boiling at its own pace, in the design you tried in the corner (★ by default). When one finishes it settles, pings, and leaves after a few seconds; the others keep going. Three show at a time, then "+N". Click a pot on the stove to read its step.</p>
+</main>
+<div class="multi hide" id="multi" role="status" aria-live="polite"></div>
+<aside class="potpop" id="pop" role="status" aria-live="polite">
+  <button class="px" id="close" title="Hide (it comes back with the next job)">×</button>
+  <svg id="smallsvg" aria-hidden="true"></svg>
+  <div class="pdone" id="pdone" aria-hidden="true">✓</div>
+  <div class="pjob" id="pjob">CR-019 v4 · 2 notes</div>
+  <div class="pstep" id="pstep">Waiting to start</div>
+  <div class="pstate"><span id="pstage">Light boil</span><b id="ppct">0%</b></div>
+  <span class="pbar"><i id="pbar"></i></span>
+</aside>
+<button class="btn reshow" id="reshow" hidden>Show the pot</button>
+<div class="toast" id="toast" role="status"><b>✓ Revision ready · CR-019 v4</b><span>2 notes fixed, QA passed. Open it in peeak. to check.</span></div>
+<script>
+"use strict";
+const NS = "http://www.w3.org/2000/svg";
+const $ = s => document.querySelector(s);
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs || {}) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+let uid = 0;
+
+// ---------- one run for every pot: the progress, done, the motion setting ----------
+const RUN = { t: 0, target: 0, done: false, doneAt: 0, calm: matchMedia("(prefers-reduced-motion: reduce)").matches };
+function levels(p) {   // each stage: heat, bubbles a second, rattles and jumps a second, steam a second, foam
+  if (p < .5) { const k = p / .5; return { stage: 0, heat: .25 + .27 * k, bub: .5 + 1.2 * k, rattle: 0, jump: 0, steam: .55 + .7 * k, foam: 0 }; }
+  if (p < .75) { const k = (p - .5) / .25; return { stage: 1, heat: .56 + .2 * k, bub: 2 + 2 * k, rattle: 4.5 + 7 * k, jump: 0, steam: 1.5 + 1 * k, foam: 0 }; }
+  const k = clamp((p - .75) / .25); return { stage: 2, heat: .8 + .2 * k, bub: 2, rattle: 6, jump: 1 + 1.3 * k, steam: 2.6 + 1 * k, foam: .45 + .55 * k };
+}
+function spawnN(rate, dt, f) { let n = rate * dt; while (n > 0) { if (Math.random() < Math.min(1, n)) f(); n -= 1; } }
+
+// ---------- a pot: its own lid and bits, on the shared run (geometry from its design) ----------
+class Pot {
+  constructor(svg, design, job = RUN) {   // job: {target, done, doneAt}; the gallery's pots share RUN, each of several jobs has its own
+    this.d = design; this.g = design.geo; this.job = job;
+    this.S = { p: job.target, off: job.done ? 1 : 0, heat: 0, foam: 0, shake: 0, stage: 0, rest: (job.done ? design.geo.restDoneY : design.geo.restY) || 0,
+      lid: { x: 0, vx: 0, y: 0, vy: 0, a: 0, va: 0 }, bubbles: [], steam: [], drops: [], blink: 0, blinkAt: rnd(1, 3), look: 0, lookTo: 0, lookAt: 0 };
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    svg.setAttribute("viewBox", design.viewBox);
+    svg.setAttribute("class", "d-" + design.id);
+    this.draw = design.build(svg, this);
+  }
+  lidPoint(px, py) {   // a point on the lid, wherever the lid is now
+    const L = this.S.lid, [cx, cy] = this.g.pivot, a = L.a * Math.PI / 180, dx = px - cx, dy = py - cy;
+    return [cx + dx * Math.cos(a) - dy * Math.sin(a) + L.x, cy + dx * Math.sin(a) + dy * Math.cos(a) + L.y + this.S.rest];
+  }
+  curl(x, y, side, s) {   // a line of steam: rises, sways and fades; from the lid's sides it leans outward
+    const S = this.S; if (S.steam.length > 11) return;
+    S.steam.push({ x, y, vx: side * rnd(6, 12), vy: -rnd(10, 16) * (side ? 1.2 : 1), rot: side * rnd(18, 32), s: rnd(.75, 1.05) * s, life: rnd(1.5, 2.1), age: 0, ph: rnd(0, 6) });
+  }
+  update(dt) {
+    const S = this.S, g = this.g, L = S.lid, J = this.job;
+    S.p += (J.target - S.p) * Math.min(1, dt * 3.2);
+    const lv = levels(S.p);
+    S.off = J.done ? Math.min(1, S.off + dt / 1.1) : Math.max(0, S.off - dt * 3);
+    const on = 1 - S.off, heat = lv.heat * on, cm = RUN.calm ? .35 : 1;
+    S.heat = heat; S.stage = J.done ? 3 : lv.stage;
+    S.foam += ((J.done ? 0 : lv.foam) - S.foam) * Math.min(1, dt * (J.done ? 1.5 : 1.1));
+    S.shake = Math.max(0, S.shake - dt * 3.2);
+    S.rest += (((J.done ? g.restDoneY : g.restY) || 0) - S.rest) * Math.min(1, dt * 3);
+    // the lid: rattles from 50% (a small hop and a clatter, only while it rests), jumps from 75%; gravity brings it back
+    if (!J.done) {
+      if (Math.random() < lv.rattle * dt && L.y > -.6) {
+        L.vy = Math.max(-55, L.vy - rnd(28, 46) * cm); L.va += rnd(-80, 80) * cm; L.vx += rnd(-12, 12) * cm; S.shake = Math.max(S.shake, .75); S.lookTo = rnd(-1, 1);
+      }
+      if (!RUN.calm && L.y > -1.5 && Math.random() < lv.jump * dt) {   // a jump starts from the rim, never on top of another
+        L.vy = Math.max(-135, L.vy - rnd(75, 125)); L.va += rnd(-220, 220); L.vx += rnd(-26, 26); S.shake = 1;
+        this.curl(...this.lidPoint(...g.sideL), -1, 1); this.curl(...this.lidPoint(...g.sideR), 1, 1);
+        for (let i = 0; i < 4; i++) S.drops.push({ x: rnd(g.rimX0 + 8, g.rimX1 - 8), y: g.rimY - 2, vx: rnd(-26, 26), vy: -rnd(55, 95), r: rnd(1.4, 2.2) });
+      }
+    }
+    L.vy += 900 * dt; L.y += L.vy * dt;
+    if (L.y > 0) { L.y = 0; L.vy = Math.abs(L.vy) > 25 ? -L.vy * .28 : 0; }
+    L.va += (-190 * L.a - (L.y < 0 ? 6 : 14) * L.va) * dt; L.a = clamp(L.a + L.va * dt, -15, 15);
+    L.vx += (-120 * L.x - 12 * L.vx) * dt; L.x = clamp(L.x + L.vx * dt, -5, 5);
+    // bubbles slip out from under the lid's edges
+    if (g.bubbles !== false) spawnN(lv.bub * on, dt, () => {
+      if (S.bubbles.length > 14) return;
+      const side = Math.random() < .5 ? -1 : 1, b = side < 0 ? g.edgeL : g.edgeR, [x, y] = this.lidPoint(b[0] + rnd(-3, 3), b[1]);
+      S.bubbles.push({ x, y, vx: side * rnd(3, 8), vy: -rnd(12, 20), r: rnd(1.6, 2.6) + lv.stage * .35, life: rnd(.55, .9), age: 0 });
+    });
+    S.bubbles = S.bubbles.filter(b => { b.age += dt; b.x += b.vx * dt; b.y += b.vy * dt; return b.age < b.life; });
+    // steam: lines rising from the knob in three columns, and leaning out from the sides whenever the lid lifts
+    spawnN(lv.steam * on, dt, () => { const [x, y] = this.lidPoint(g.knob[0] + g.steamDx[Math.floor(Math.random() * g.steamDx.length)] + rnd(-3, 3), g.knob[1]); this.curl(x, y, 0, .85 + .25 * heat); });
+    if (-L.y > 2) spawnN(2.2 * on, dt, () => { const side = Math.random() < .5 ? -1 : 1; this.curl(...this.lidPoint(...(side < 0 ? g.sideL : g.sideR)), side, .9); });
+    if (J.done && RUN.t - J.doneAt < 1.6) spawnN(.9, dt, () => this.curl(...this.lidPoint(g.knob[0], g.knob[1]), 0, .8));   // a last wisp
+    S.steam = S.steam.filter(s => { s.age += dt; s.x += s.vx * dt + Math.sin(RUN.t * 2.4 + s.ph) * 3 * dt; s.y += s.vy * dt; return s.age < s.life; });
+    S.drops = S.drops.filter(d => { d.vy += 420 * dt; d.x += d.vx * dt; d.y += d.vy * dt; return d.y < g.rimY + 22; }).slice(-24);
+    // eyes (the peeking pot): a blink now and then; they look about, faster as it boils
+    S.blinkAt -= dt; if (S.blinkAt <= 0) { S.blink = .15; S.blinkAt = rnd(2.2, 4.6); } S.blink = Math.max(0, S.blink - dt);
+    S.lookAt -= dt; if (S.lookAt <= 0) { S.lookTo = J.done ? 0 : rnd(-1, 1) * (lv.stage ? 1 : .7); S.lookAt = lv.stage === 2 ? rnd(.15, .4) : lv.stage === 1 ? rnd(.3, .8) : rnd(1.2, 2.6); }
+    S.look += (S.lookTo - S.look) * Math.min(1, dt * 10);
+  }
+}
+
+// ---------- shared drawing bits ----------
+const SQUIGGLE = "M0,0 c-3.5,-4.5 3.5,-8.5 0,-13 c-3.5,-4.5 3.5,-8.5 0,-13";
+function mkPool(g, tag, attrs) { const a = []; return { get(i) { if (!a[i]) a[i] = el(tag, attrs, g); a[i].style.display = ""; return a[i]; },
+  trim(n) { for (let i = n; i < a.length; i++) a[i].style.display = "none"; } }; }
+function mkFlames(parent, geo, outerCls, innerCls) {
+  return geo.flameXs.map((x, i) => {
+    const g = el("g", {}, parent);
+    el("path", { d: "M0,0 C-7,-1 -7,-11 0,-20 C7,-11 7,-1 0,0Z", class: outerCls }, g);
+    if (innerCls) el("path", { d: "M0,-1 C-3.6,-1.5 -3.6,-7 0,-12 C3.6,-7 3.6,-1.5 0,-1Z", class: innerCls }, g);
+    return { g, x, outer: i === 0 || i === geo.flameXs.length - 1, seed: i * 2.1 };
+  });
+}
+function drawFlames(tongues, S, geo) {
+  const t = RUN.t, heat = S.heat, cx = geo.pivot[0];
+  for (const f of tongues) {
+    const flick = .86 + .14 * Math.sin(t * 11 + f.seed) * Math.sin(t * 6.3 + f.seed * 1.7);
+    const h = (f.outer ? clamp((heat - .55) / .3) * .8 : 1) * (heat < .02 ? 0 : (.28 + .62 * heat) * flick);
+    f.g.setAttribute("transform", `translate(${(cx + (f.x - cx) * (.9 + .25 * heat)).toFixed(2)} ${geo.flameY}) scale(${(.7 + .4 * heat).toFixed(3)} ${h.toFixed(3)})`);
+    f.g.style.display = h < .02 ? "none" : "";
+  }
+}
+function mkFoam(parent, geo, blobCls, dripCls, endCls) {
+  return { drips: geo.drips.map(d => ({ line: el("line", { class: dripCls, x1: d.x, x2: d.x, y1: geo.dripY, y2: geo.dripY }, parent),
+      end: el("circle", { class: endCls, cx: d.x, cy: geo.dripY, r: 0 }, parent), d, ph: d.x * .13 })),
+    blobs: geo.blobs.map(b => el("circle", { class: blobCls, cx: b.x, cy: geo.rimY, r: 0 }, parent)) };
+}
+function drawFoam(F, S, geo) {
+  const t = RUN.t, f = S.foam, over = clamp((f - .45) / .55);
+  geo.blobs.forEach((b, i) => F.blobs[i].setAttribute("r", (f < .03 ? 0 : b.r * clamp(f / .5) * (1 + .1 * Math.sin(t * 5 + b.ph))).toFixed(2)));
+  F.drips.forEach(({ line, end, d, ph }) => { const len = over * d.m * (1 + .08 * Math.sin(t * 2.4 + ph));
+    line.setAttribute("y2", (geo.dripY + len).toFixed(2)); line.style.display = over > 0 ? "" : "none";
+    end.setAttribute("cy", (geo.dripY + len + 1.5).toFixed(2)); end.setAttribute("r", (over > 0 ? 3 + .6 * over : 0).toFixed(2)); });
+}
+function mkShake(parent, geo, cls) { const g = el("g", { class: cls, opacity: 0 }, parent); geo.shake.forEach(d => el("path", { d }, g)); return g; }
+function drawShake(g, S) { g.setAttribute("opacity", S.shake.toFixed(2)); g.setAttribute("transform", `translate(0 ${((S.lid.y + S.rest) * .6).toFixed(2)})`); }
+function lidTf(S, geo) { const L = S.lid; return `translate(${L.x.toFixed(2)} ${(L.y + S.rest).toFixed(2)}) rotate(${L.a.toFixed(2)} ${geo.pivot[0]} ${geo.pivot[1]})`; }
+function mkBits(parent, bubCls, dropCls) {   // steam and spits on top; bubbles go where the design puts them
+  const steam = el("g", { class: "steam" }, parent), drops = el("g", {}, parent);
+  return { steam: mkPool(steam, "path", { d: SQUIGGLE }), drop: mkPool(drops, "circle", { class: dropCls }) };
+}
+function drawBubbles(P, S) {
+  S.bubbles.forEach((b, i) => { const k = b.age / b.life, e = P.get(i);
+    e.setAttribute("cx", b.x.toFixed(2)); e.setAttribute("cy", b.y.toFixed(2)); e.setAttribute("r", (b.r * (k < .8 ? .5 + .5 * k / .8 : 1 + (k - .8) * 2)).toFixed(2));
+    e.setAttribute("opacity", (k < .8 ? 1 : 1 - (k - .8) / .2).toFixed(2)); });
+  P.trim(S.bubbles.length);
+}
+function drawSteam(P, S) {
+  S.steam.forEach((s, i) => { const k = s.age / s.life, e = P.get(i);
+    e.setAttribute("transform", `translate(${s.x.toFixed(2)} ${s.y.toFixed(2)}) rotate(${s.rot.toFixed(1)}) scale(${(s.s * (.85 + .3 * k)).toFixed(3)})`);
+    e.setAttribute("opacity", (Math.sin(Math.PI * k) * .9).toFixed(3)); });
+  P.trim(S.steam.length);
+}
+function drawDrops(P, S) { S.drops.forEach((d, i) => { const e = P.get(i); e.setAttribute("cx", d.x.toFixed(2)); e.setAttribute("cy", d.y.toFixed(2)); e.setAttribute("r", d.r.toFixed(2)); }); P.trim(S.drops.length); }
+
+// ---------- the designs ----------
+const BLOBS = (x0, step, n, y) => Array.from({ length: n }, (_, i) => ({ x: x0 + i * step, r: 4.6 + (i * 37 % 7) / 3.5, ph: i * 1.3 }));
+const GEO = { pivot: [100, 99], restY: 0, edgeL: [55, 97], edgeR: [145, 97], sideL: [50, 94], sideR: [150, 94], knob: [100, 70], steamDx: [-14, 0, 14],
+  rimY: 99, rimX0: 53, rimX1: 147, flameY: 172, flameXs: [76, 88, 100, 112, 124], dripY: 104, blobs: BLOBS(53, 9.4, 11),
+  drips: [{ x: 63, m: 18 }, { x: 81, m: 28 }, { x: 104, m: 14 }, { x: 122, m: 31 }, { x: 138, m: 20 }],
+  shake: ["M44,86 L37,81", "M42,94 L34,94", "M156,86 L163,81", "M158,94 L166,94"] };
+function ringDraw(ring, C, S) {   // the badge's ring: fills with the progress, in the stage's colour, green and full when done
+  ring.setAttribute("stroke-dashoffset", (C * (1 - (S.stage === 3 ? 1 : S.p))).toFixed(2));
+  ring.style.stroke = ["var(--accent)", "var(--open)", "var(--brand)", "var(--done)"][S.stage];
+}
+const DESIGNS = [
+  { id: "badgeline", tag: "★", pick: true, name: "Badge + Line", what: "Your pick: the badge's ring and disc, with the line pot inside. The ring fills with the progress.",
+    viewBox: "0 0 200 200", geo: GEO,
+    build(svg, pot) {
+      const S = pot.S, geo = pot.g, cid = "clip" + (++uid), C = 2 * Math.PI * 92;
+      el("circle", { cx: 100, cy: 100, r: 92, class: "ring-track" }, svg);
+      const ring = el("circle", { cx: 100, cy: 100, r: 92, class: "ring", transform: "rotate(-90 100 100)", "stroke-dasharray": C.toFixed(2), "stroke-dashoffset": C.toFixed(2) }, svg);
+      el("circle", { cx: 100, cy: 100, r: 82, class: "disc" }, svg);
+      const cp = el("clipPath", { id: cid }, el("defs", {}, svg)); el("circle", { cx: 100, cy: 100, r: 81 }, cp);
+      const g = el("g", { transform: "translate(22 12.6) scale(.78)" }, el("g", { "clip-path": `url(#${cid})` }, svg));   // the pot and its steam centred in the disc
+      el("path", { d: "M44,175 H156", class: "ln" }, g);
+      const fl = mkFlames(g, geo, "flame-ln");
+      el("path", { d: "M55,112.5 h-8 a4,4 0 0 0 0,8 h8", class: "ln" }, g);
+      el("path", { d: "M145,112.5 h8 a4,4 0 0 1 0,8 h-8", class: "ln" }, g);
+      el("path", { d: "M55,106 H145 L141,151 Q140,158 133,158 H67 Q60,158 59,151 Z", class: "ln-fill" }, g);
+      el("path", { d: "M60,124 H140", class: "ln-accent" }, g);
+      el("rect", { x: 55, y: 94.5, width: 90, height: 6, rx: 2, class: "water" }, g);
+      el("rect", { x: 51, y: 99, width: 98, height: 8, rx: 4, class: "ln-fill" }, g);
+      const bub = mkPool(el("g", {}, g), "circle", { class: "bub-ln" });
+      const lid = el("g", {}, g);
+      el("path", { d: "M57,98 Q100,65 143,98 Z", class: "ln-fill" }, lid);
+      el("rect", { x: 53, y: 95.5, width: 94, height: 5, rx: 2.5, class: "ln-fill" }, lid);
+      el("rect", { x: 94, y: 74, width: 12, height: 8, rx: 4, class: "ln-fill" }, lid);
+      const F = mkFoam(g, geo, "foam-ln", "drip-ln", "foam-ln"), sh = mkShake(g, geo, "shake"), B = mkBits(g, "bub-ln", "drop-ln");
+      return () => { drawFlames(fl, S, geo); drawBubbles(bub, S); lid.setAttribute("transform", lidTf(S, geo)); drawFoam(F, S, geo); drawShake(sh, S); drawSteam(B.steam, S); drawDrops(B.drop, S); ringDraw(ring, C, S); };
+    } },
+  { id: "classic", tag: "A", name: "Classic", what: "Flat, in peeak.'s red, like the coin on the Points tab.", viewBox: "0 0 200 185", geo: GEO,
+    build(svg, pot) {
+      const S = pot.S, geo = pot.g;
+      el("rect", { x: 40, y: 172, width: 120, height: 6, rx: 3, class: "stove" }, svg);
+      const fl = mkFlames(svg, geo, "flame", "flame-in");
+      el("rect", { x: 37, y: 113, width: 16, height: 7, rx: 3.5, class: "pot-dark" }, svg);
+      el("rect", { x: 147, y: 113, width: 16, height: 7, rx: 3.5, class: "pot-dark" }, svg);
+      el("path", { d: "M54,106 H146 L142,151 Q141,158 134,158 H66 Q59,158 58,151 Z", class: "pot-body" }, svg);
+      el("path", { d: "M67,117 V142", class: "shine" }, svg);
+      el("rect", { x: 54, y: 94.5, width: 92, height: 6, rx: 2, class: "water" }, svg);
+      el("rect", { x: 50, y: 99, width: 100, height: 9, rx: 4.5, class: "pot-dark" }, svg);
+      const bub = mkPool(el("g", {}, svg), "circle", { class: "bub" });
+      const lid = el("g", {}, svg);
+      el("path", { d: "M56,98 Q100,64 144,98 Z", class: "lid" }, lid);
+      el("path", { d: "M70,90 Q76,84 85,81", class: "lid-shine" }, lid);
+      el("rect", { x: 52, y: 95.5, width: 96, height: 5, rx: 2.5, class: "lid-dark" }, lid);
+      el("rect", { x: 93, y: 74, width: 14, height: 8, rx: 4, class: "knob" }, lid);
+      const F = mkFoam(svg, geo, "foam", "drip", "foam"), sh = mkShake(svg, geo, "shake"), B = mkBits(svg, "bub", "drop");
+      return () => { drawFlames(fl, S, geo); drawBubbles(bub, S); lid.setAttribute("transform", lidTf(S, geo)); drawFoam(F, S, geo); drawShake(sh, S); drawSteam(B.steam, S); drawDrops(B.drop, S); };
+    } },
+  { id: "line", tag: "B", name: "Line", what: "A one-line icon, like peeak.'s buttons, with one red band.", viewBox: "0 0 200 185", geo: GEO,
+    build(svg, pot) {
+      const S = pot.S, geo = pot.g;
+      el("path", { d: "M44,175 H156", class: "ln" }, svg);
+      const fl = mkFlames(svg, geo, "flame-ln");
+      el("path", { d: "M55,112.5 h-8 a4,4 0 0 0 0,8 h8", class: "ln" }, svg);
+      el("path", { d: "M145,112.5 h8 a4,4 0 0 1 0,8 h-8", class: "ln" }, svg);
+      el("path", { d: "M55,106 H145 L141,151 Q140,158 133,158 H67 Q60,158 59,151 Z", class: "ln-fill" }, svg);
+      el("path", { d: "M60,124 H140", class: "ln-accent" }, svg);
+      el("rect", { x: 55, y: 94.5, width: 90, height: 6, rx: 2, class: "water" }, svg);
+      el("rect", { x: 51, y: 99, width: 98, height: 8, rx: 4, class: "ln-fill" }, svg);
+      const bub = mkPool(el("g", {}, svg), "circle", { class: "bub-ln" });
+      const lid = el("g", {}, svg);
+      el("path", { d: "M57,98 Q100,65 143,98 Z", class: "ln-fill" }, lid);
+      el("rect", { x: 53, y: 95.5, width: 94, height: 5, rx: 2.5, class: "ln-fill" }, lid);
+      el("rect", { x: 94, y: 74, width: 12, height: 8, rx: 4, class: "ln-fill" }, lid);
+      const F = mkFoam(svg, geo, "foam-ln", "drip-ln", "foam-ln"), sh = mkShake(svg, geo, "shake"), B = mkBits(svg, "bub-ln", "drop-ln");
+      return () => { drawFlames(fl, S, geo); drawBubbles(bub, S); lid.setAttribute("transform", lidTf(S, geo)); drawFoam(F, S, geo); drawShake(sh, S); drawSteam(B.steam, S); drawDrops(B.drop, S); };
+    } },
+  { id: "peek", tag: "C", name: "Peeking", what: "peeak.'s two eyes peek out from under the lid, and get wider as it boils.", viewBox: "0 0 200 185",
+    geo: Object.assign({}, GEO, { restY: -11, restDoneY: -6, bubbles: false }),
+    build(svg, pot) {
+      const S = pot.S, geo = pot.g;
+      el("rect", { x: 40, y: 172, width: 120, height: 6, rx: 3, class: "stove" }, svg);
+      const fl = mkFlames(svg, geo, "flame", "flame-in");
+      el("rect", { x: 37, y: 113, width: 16, height: 7, rx: 3.5, class: "pot-dark" }, svg);
+      el("rect", { x: 147, y: 113, width: 16, height: 7, rx: 3.5, class: "pot-dark" }, svg);
+      el("path", { d: "M54,106 H146 L142,151 Q141,158 134,158 H66 Q59,158 58,151 Z", class: "pot-body" }, svg);
+      el("path", { d: "M67,117 V142", class: "shine" }, svg);
+      el("ellipse", { cx: 100, cy: 100, rx: 45, ry: 9, class: "inside" }, svg);
+      const eyes = [86, 114].map((x, i) => ({ x, white: el("ellipse", { cx: x, cy: 95, rx: 7, ry: 7.5, class: "eye" }, svg),
+        pupil: el("circle", { cx: x, cy: 96, r: 3.2, class: i ? "pupil2" : "pupil" }, svg),
+        happy: el("path", { d: `M${x - 5},97 Q${x},91 ${x + 5},97`, class: "happy", opacity: 0 }, svg) }));
+      el("rect", { x: 50, y: 99, width: 100, height: 9, rx: 4.5, class: "pot-dark" }, svg);
+      const lid = el("g", {}, svg);
+      el("path", { d: "M56,98 Q100,64 144,98 Z", class: "lid" }, lid);
+      el("path", { d: "M70,90 Q76,84 85,81", class: "lid-shine" }, lid);
+      el("rect", { x: 52, y: 95.5, width: 96, height: 5, rx: 2.5, class: "lid-dark" }, lid);
+      el("rect", { x: 93, y: 74, width: 14, height: 8, rx: 4, class: "knob" }, lid);
+      const F = mkFoam(svg, geo, "foam", "drip", "foam"), sh = mkShake(svg, geo, "shake"), B = mkBits(svg, "bub", "drop");
+      return () => {
+        drawFlames(fl, S, geo); lid.setAttribute("transform", lidTf(S, geo));
+        const done = S.stage === 3 && S.off > .6, wide = S.stage === 2 ? 1.2 : S.stage === 1 ? 1.08 : 1, shut = S.blink > 0 ? .12 : 1;
+        for (const e of eyes) {
+          e.white.setAttribute("ry", (done ? 0 : 7.5 * wide * shut).toFixed(2)); e.white.setAttribute("rx", (done ? 0 : 7 * (S.stage === 2 ? 1.08 : 1)).toFixed(2));
+          e.pupil.setAttribute("cx", (e.x + S.look * 2.6).toFixed(2)); e.pupil.setAttribute("cy", (S.stage === 2 ? 95 : 96).toFixed(2));
+          e.pupil.setAttribute("r", (done || S.blink > 0 ? 0 : S.stage === 2 ? 2.5 : 3.2).toFixed(2)); e.happy.setAttribute("opacity", done ? 1 : 0);
+        }
+        drawFoam(F, S, geo); drawShake(sh, S); drawSteam(B.steam, S); drawDrops(B.drop, S);
+      };
+    } },
+  { id: "badge", tag: "D", name: "Badge", what: "A round badge with a pot glyph; the ring around it fills up as the job goes.", viewBox: "0 0 200 200", geo: GEO,
+    build(svg, pot) {
+      const S = pot.S, geo = pot.g, cid = "clip" + (++uid), C = 2 * Math.PI * 92;
+      el("circle", { cx: 100, cy: 100, r: 92, class: "ring-track" }, svg);
+      const ring = el("circle", { cx: 100, cy: 100, r: 92, class: "ring", transform: "rotate(-90 100 100)", "stroke-dasharray": C.toFixed(2), "stroke-dashoffset": C.toFixed(2) }, svg);
+      el("circle", { cx: 100, cy: 100, r: 82, class: "badge" }, svg);
+      const cp = el("clipPath", { id: cid }, el("defs", {}, svg)); el("circle", { cx: 100, cy: 100, r: 81 }, cp);
+      const g = el("g", { transform: "translate(31 36) scale(.69)" }, el("g", { "clip-path": `url(#${cid})` }, svg));
+      el("path", { d: "M44,175 H156", class: "gl" }, g);
+      const fl = mkFlames(g, geo, "gl-flame");
+      el("path", { d: "M55,112.5 h-8 a4,4 0 0 0 0,8 h8", class: "gl" }, g);
+      el("path", { d: "M145,112.5 h8 a4,4 0 0 1 0,8 h-8", class: "gl" }, g);
+      el("path", { d: "M55,106 H145 L141,151 Q140,158 133,158 H67 Q60,158 59,151 Z", class: "gl" }, g);
+      el("rect", { x: 51, y: 99, width: 98, height: 8, rx: 4, class: "gl-fill" }, g);
+      const bub = mkPool(el("g", {}, g), "circle", { class: "gl-bub" });
+      const lid = el("g", {}, g);
+      el("path", { d: "M57,98 Q100,65 143,98 Z", class: "gl-fill" }, lid);
+      el("rect", { x: 53, y: 95.5, width: 94, height: 5, rx: 2.5, class: "gl-fill" }, lid);
+      el("rect", { x: 94, y: 74, width: 12, height: 8, rx: 4, class: "gl-fill" }, lid);
+      const F = mkFoam(g, geo, "gl-foam", "gl-drip", "gl-foam"), sh = mkShake(g, geo, "shake"), B = mkBits(g, "gl-bub", "gl-drop");
+      const RING = ["var(--accent)", "var(--open)", "var(--brand)", "var(--done)"];
+      return () => {
+        drawFlames(fl, S, geo); drawBubbles(bub, S); lid.setAttribute("transform", lidTf(S, geo)); drawFoam(F, S, geo); drawShake(sh, S); drawSteam(B.steam, S); drawDrops(B.drop, S);
+        ring.setAttribute("stroke-dashoffset", (C * (1 - (S.stage === 3 ? 1 : S.p))).toFixed(2)); ring.style.stroke = RING[S.stage];
+      };
+    } },
+  { id: "round", tag: "E", name: "Round", what: "A wide, low casserole in the accent colour, with a ball knob.", viewBox: "0 0 200 185",
+    geo: { pivot: [100, 107], restY: 0, edgeL: [47, 105], edgeR: [153, 105], sideL: [43, 102], sideR: [157, 102], knob: [100, 76], steamDx: [-16, 0, 16],
+      rimY: 107, rimX0: 42, rimX1: 158, flameY: 174, flameXs: [70, 85, 100, 115, 130], dripY: 113, blobs: BLOBS(42, 9.7, 13),
+      drips: [{ x: 52, m: 16 }, { x: 72, m: 26 }, { x: 96, m: 12 }, { x: 118, m: 28 }, { x: 140, m: 18 }, { x: 152, m: 10 }],
+      shake: ["M34,94 L27,89", "M32,102 L24,102", "M166,94 L173,89", "M168,102 L176,102"] },
+    build(svg, pot) {
+      const S = pot.S, geo = pot.g;
+      el("rect", { x: 36, y: 174, width: 128, height: 6, rx: 3, class: "stove" }, svg);
+      const fl = mkFlames(svg, geo, "flame", "flame-in");
+      el("circle", { cx: 31, cy: 126, r: 7, class: "cas-handle" }, svg);
+      el("circle", { cx: 169, cy: 126, r: 7, class: "cas-handle" }, svg);
+      el("path", { d: "M40,114 Q40,110 44,110 H156 Q160,110 160,114 V138 Q160,158 138,158 H62 Q40,158 40,138 Z", class: "cas" }, svg);
+      el("path", { d: "M52,121 V139", class: "shine" }, svg);
+      el("rect", { x: 44, y: 102.5, width: 112, height: 6, rx: 2, class: "water" }, svg);
+      el("rect", { x: 38, y: 107, width: 124, height: 8, rx: 4, class: "cas-dark" }, svg);
+      const bub = mkPool(el("g", {}, svg), "circle", { class: "bub" });
+      const lid = el("g", {}, svg);
+      el("path", { d: "M46,105 C54,82 146,82 154,105 Z", class: "cas-lid" }, lid);
+      el("path", { d: "M62,99 Q70,92 82,90", class: "lid-shine" }, lid);
+      el("rect", { x: 42, y: 102.5, width: 116, height: 5, rx: 2.5, class: "cas-dark" }, lid);
+      el("rect", { x: 97, y: 85, width: 6, height: 4, class: "cas-dark" }, lid);
+      el("circle", { cx: 100, cy: 81, r: 6, class: "knob" }, lid);
+      const F = mkFoam(svg, geo, "foam", "drip", "foam"), sh = mkShake(svg, geo, "shake"), B = mkBits(svg, "bub", "drop");
+      return () => { drawFlames(fl, S, geo); drawBubbles(bub, S); lid.setAttribute("transform", lidTf(S, geo)); drawFoam(F, S, geo); drawShake(sh, S); drawSteam(B.steam, S); drawDrops(B.drop, S); };
+    } },
+];
+
+// ---------- the gallery, and the corner pop-up with the design you try ----------
+const pots = [];
+let cornerId = "badgeline", corner = null;
+DESIGNS.forEach(d => {
+  const card = document.createElement("section");
+  card.className = "card design"; card.dataset.id = d.id;
+  card.innerHTML = `<h2><b>${d.tag}</b>${d.name}${d.pick ? '<span class="pick">Your pick</span>' : ""}</h2><p>${d.what}</p><svg role="img" aria-label="${d.name} pot"></svg><div class="dl">Light boil</div><button class="btn">Try in the corner</button>`;
+  $("#grid").appendChild(card);
+  pots.push({ pot: new Pot(card.querySelector("svg"), d), label: card.querySelector(".dl") });
+  card.querySelector(".btn").onclick = () => setCorner(d.id);
+});
+function setCorner(id) {
+  cornerId = id; corner = new Pot($("#smallsvg"), DESIGNS.find(d => d.id === id));
+  document.querySelectorAll(".design").forEach(c => { const on = c.dataset.id === id; c.classList.toggle("sel", on); c.querySelector(".btn").textContent = on ? "In the corner ✓" : "Try in the corner"; });
+  if (window.MULTI_READY) buildMulti(); else showPop(true);   // several jobs running take the new design too
+}
+setCorner("badgeline");
+
+// ---------- the words, the bar, the done check, the ping ----------
+const STAGE = ["Light boil", "Rolling boil · lid rattling", "Boiling over", "Done"];
+const BAR = ["var(--accent)", "var(--open)", "var(--brand)", "var(--done)"];
+const STEPS = [["Reading the notes", .08], ["Fixing in CapCut (v4)", .45], ["Sync and join checks", .15], ["Rendering previews", .26], ["Replying", .06]];
+function stepAt(p) { let c = 0; for (let i = 0; i < STEPS.length; i++) { c += STEPS[i][1]; if (p < c - 1e-9 || i === STEPS.length - 1) return `Step ${i + 1} of 5 · ${STEPS[i][0]}`; } return ""; }
+let running = false, dragging = false;
+function words() {
+  const S = corner.S, st = S.stage, pct = RUN.done ? 100 : Math.round(S.p * 100);
+  $("#pstage").textContent = STAGE[st].split(" · ")[0]; $("#ppct").textContent = RUN.done ? "✓" : pct + "%";
+  $("#pbar").style.width = pct + "%"; $("#pbar").style.background = BAR[st];
+  $("#pstep").textContent = RUN.done ? "All 5 steps done" : running || RUN.target > 0 ? stepAt(RUN.target) : "Waiting to start";
+  $("#chip").textContent = STAGE[st] + (RUN.done ? " ✓" : ` · ${pct}%`);
+  pots.forEach(({ pot, label }) => { label.textContent = STAGE[pot.S.stage].split(" · ")[0] + (RUN.done ? " ✓" : ` · ${Math.round(pot.S.p * 100)}%`); });
+  if (!dragging) { $("#slider").value = Math.round(RUN.target * 100); $("#pct").textContent = Math.round(RUN.target * 100) + "%"; }
+  $("#pdone").classList.toggle("show", RUN.done && RUN.t - RUN.doneAt > .9);
+}
+let audioCtx = null, sound = true;
+function ping() {
+  if (!sound) return;
+  const a = new Audio("../web/ping.wav");   // peeak.'s own ping; a made-up chime when this page can't reach it
+  a.volume = .8;
+  a.play().catch(() => {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      [[880, 0], [1318.5, .16]].forEach(([fq, at]) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t0 = audioCtx.currentTime + at;
+        o.frequency.value = fq; o.type = "sine"; g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(.18, t0 + .02); g.gain.exponentialRampToValueAtTime(.0008, t0 + .9);
+        o.connect(g).connect(audioCtx.destination); o.start(t0); o.stop(t0 + 1); });
+    } catch (e) {}
+  });
+}
+let toastT = 0, sim = null;
+function finish() {
+  if (RUN.done) return;
+  RUN.done = true; RUN.doneAt = RUN.t; RUN.target = 1; running = false; sim = null; $("#pause").disabled = true;
+  ping();
+  $("#toast").classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => $("#toast").classList.remove("show"), 4200);
+  showPop(true);
+}
+function unfinish() { if (!RUN.done) return; RUN.done = false; $("#pdone").classList.remove("show"); }
+function setTarget(p) { if (p >= 1) return finish(); unfinish(); RUN.target = clamp(p); showPop(true); }
+function reset() {
+  sim = null; running = false; $("#pause").disabled = true; $("#pause").textContent = "⏸ Pause";
+  RUN.target = 0; RUN.done = false;
+  pots.forEach((x, i) => { x.pot = new Pot(document.querySelectorAll(".design svg")[i], DESIGNS[i]); });
+  setCorner(cornerId);
+  $("#pdone").classList.remove("show"); $("#toast").classList.remove("show");
+}
+function showPop(on) { $("#pop").classList.toggle("hide", !on); $("#reshow").hidden = on; }
+
+// ---------- a simulated job: the five auto-fix steps over the chosen time ----------
+function simTick(now) {
+  if (!sim || sim.paused) return;
+  const k = clamp((now - sim.start) / (sim.dur * 1000));
+  let c = 0, p = 0;
+  for (const [, w] of STEPS) { const seg = clamp((k - c) / w); p += w * (seg * seg * (3 - 2 * seg)); c += w; }   // each step eases in and out
+  if (k >= 1) return finish();
+  unfinish(); RUN.target = p;
+}
+$("#run").onclick = () => { reset(); running = true; sim = { start: performance.now(), dur: +$("#dur").value, paused: false }; $("#pause").disabled = false; };
+$("#pause").onclick = () => {
+  if (!sim) return;
+  if (sim.paused) { sim.start += performance.now() - sim.pausedAt; sim.paused = false; $("#pause").textContent = "⏸ Pause"; }
+  else { sim.paused = true; sim.pausedAt = performance.now(); $("#pause").textContent = "▶ Resume"; }
+};
+$("#slider").addEventListener("input", e => { dragging = true; sim = null; running = false; $("#pause").disabled = true; $("#pct").textContent = e.target.value + "%"; setTarget(e.target.value / 100); });
+$("#slider").addEventListener("change", () => { dragging = false; });
+document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { sim = null; running = false; $("#pause").disabled = true; setTarget(+b.dataset.go / 100); });
+$("#finish").onclick = () => finish();
+$("#reset").onclick = () => reset();
+$("#close").onclick = () => showPop(false);
+$("#reshow").onclick = () => showPop(true);
+$("#snd").onclick = e => { sound = !sound; e.currentTarget.classList.toggle("on", sound); e.currentTarget.setAttribute("aria-pressed", sound); e.currentTarget.textContent = sound ? "🔔 Ping on" : "🔕 Ping off"; };
+$("#pal").onchange = e => { if (e.target.value === "default") document.documentElement.removeAttribute("data-pal"); else document.documentElement.dataset.pal = e.target.value; };
+$("#calm").onclick = e => { RUN.calm = !RUN.calm; e.currentTarget.classList.toggle("on", RUN.calm); e.currentTarget.setAttribute("aria-pressed", RUN.calm); };
+$("#calm").classList.toggle("on", RUN.calm);
+
+// ---------- several jobs at once: each its own pot, at its own pace; three show, the rest are "+N" ----------
+const BUILD = [["Reading the brief", .1], ["Cutting the takes", .3], ["Captions and B-roll", .3], ["Strategist and QA", .2], ["Rendering previews", .1]];
+const SAMPLE = [{ title: "CR-019 v4 · 2 notes", code: "CR-019", dur: 22, steps: STEPS }, { title: "CR-111 · new job", code: "CR-111", dur: 36, steps: BUILD },
+  { title: "CR-007 · previews", code: "CR-007", dur: 12, steps: [["Rendering previews", 1]] }, { title: "CR-059 v6 · 1 note", code: "CR-059", dur: 18, steps: STEPS },
+  { title: "C-95 · new job", code: "C-95", dur: 30, steps: BUILD }];
+const MULTI = { layout: "stove", jobs: [], sel: null, n: 0, built: "" };
+const SHOW = 3;
+function jobStep(m) { if (m.job.done) return "Done · ready to check"; let c = 0; for (let i = 0; i < m.steps.length; i++) { c += m.steps[i][1]; if (m.job.target < c - 1e-9 || i === m.steps.length - 1) return `Step ${i + 1} of ${m.steps.length} · ${m.steps[i][0]}`; } return ""; }
+function addJob() {
+  const s = SAMPLE[MULTI.n % SAMPLE.length]; MULTI.n++;
+  MULTI.jobs.push(Object.assign({ id: "j" + MULTI.n, start: performance.now(), job: { target: 0, done: false, doneAt: 0 }, leaveAt: 0, gone: false }, s));
+  buildMulti();
+}
+function clearMulti() { MULTI.jobs = []; buildMulti(); }
+function design() { return DESIGNS.find(d => d.id === cornerId); }
+function buildMulti() {   // (re)lay the corner for the jobs that show; a pot that keeps showing keeps its own lid and steam
+  const box = $("#multi"), live = MULTI.jobs.filter(m => !m.gone), shown = live.slice(0, SHOW), more = live.length - shown.length;
+  showPop(!live.length);                                    // several jobs take the corner; the single card comes back after
+  box.classList.toggle("hide", !live.length);
+  const key = MULTI.layout + "|" + cornerId + "|" + shown.map(m => m.id).join(",") + "|" + more;
+  if (key === MULTI.built) return;
+  MULTI.built = key;
+  const stove = MULTI.layout === "stove", elKey = MULTI.layout + "|" + cornerId, rest = live.slice(SHOW);
+  box.innerHTML = stove ? `<div class="mstove"><div class="mh">Cooking<span></span></div><div class="mrow"></div><div class="mdet"></div></div>`
+    : `<div class="mstack">${more > 0 ? `<div class="mmorebar">+${more} more cooking: ${rest.map(m => m.code).join(", ")}</div>` : ""}</div>`;
+  const host = box.querySelector(stove ? ".mrow" : ".mstack");
+  for (const m of shown) {
+    if (!m.el || m.elKey !== elKey) {
+      const e = document.createElement("div"); e.className = stove ? "mpot" : "mcard"; e.dataset.id = m.id;
+      e.innerHTML = stove ? `<svg aria-hidden="true"></svg><b>${m.code}</b><em>0%</em>`
+        : `<svg aria-hidden="true"></svg><div class="mt"><b>${m.title}</b><span></span><span class="pbar"><i></i></span></div><em>0%</em>`;
+      m.pot = new Pot(e.querySelector("svg"), design(), m.job); m.el = e; m.elKey = elKey;
+      if (stove) e.onclick = () => { MULTI.sel = MULTI.sel === m.id ? null : m.id; };
+    }
+    host.appendChild(m.el);
+  }
+  if (stove && more > 0) host.insertAdjacentHTML("beforeend", `<span class="mmore" title="${rest.map(m => m.title).join(", ")}">+${more}</span>`);
+  rest.forEach(m => { m.pot = null; m.el = null; m.elKey = null; });
+}
+function multiTick(now, dt) {
+  let changed = false;
+  for (const m of MULTI.jobs) {
+    if (!m.job.done) {
+      const k = clamp((now - m.start) / (m.dur * 1000)); let c = 0, p = 0;
+      for (const [, w] of m.steps) { const seg = clamp((k - c) / w); p += w * (seg * seg * (3 - 2 * seg)); c += w; }
+      m.job.target = p;
+      if (k >= 1) {   // it settles, pings, and leaves a few seconds later
+        m.job.done = true; m.job.doneAt = RUN.t; m.leaveAt = now + 5200;
+        ping(); toastSay(`✓ ${m.title}`, "Done. Open it in peeak. to check.");
+      }
+    } else if (m.leaveAt && now > m.leaveAt - 450 && m.el && !m.el.classList.contains("leaving")) m.el.classList.add("leaving");
+    if (m.leaveAt && now > m.leaveAt && !m.gone) { m.gone = true; changed = true; }
+    if (m.pot) m.pot.update(dt);
+  }
+  if (changed) { MULTI.jobs = MULTI.jobs.filter(m => !m.gone); buildMulti(); }
+}
+function multiPaint() {
+  const live = MULTI.jobs, cooking = live.filter(m => !m.job.done).length;
+  for (const m of live) {
+    if (!m.pot || !m.el) continue;
+    m.pot.draw();
+    const pct = m.job.done ? "✓" : Math.round(m.pot.S.p * 100) + "%";
+    m.el.classList.toggle("done", m.job.done);
+    m.el.querySelector("em").textContent = pct;
+    if (MULTI.layout === "stack") {
+      m.el.querySelector(".mt span").textContent = jobStep(m);
+      const bar = m.el.querySelector(".pbar i"); bar.style.width = (m.job.done ? 100 : m.pot.S.p * 100) + "%"; bar.style.background = BAR[m.pot.S.stage];
+    } else m.el.classList.toggle("sel", MULTI.sel === m.id);
+  }
+  if (MULTI.layout === "stove" && $("#multi .mh")) {
+    $("#multi .mh").firstChild.textContent = cooking ? `${cooking} job${cooking > 1 ? "s" : ""} cooking` : "All done";
+    $("#multi .mh span").textContent = live.length > cooking ? `${live.length - cooking} done` : "";
+    const sel = live.find(m => m.id === MULTI.sel) || live.filter(m => !m.job.done).sort((a, b) => b.job.target - a.job.target)[0] || live[0];
+    $("#multi .mdet").innerHTML = sel ? `<b>${sel.title}</b> · ${jobStep(sel)}` : "";
+  }
+}
+function toastSay(title, text) {
+  $("#toast").innerHTML = `<b>${title}</b><span>${text}</span>`;
+  $("#toast").classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => $("#toast").classList.remove("show"), 4200);
+}
+document.querySelectorAll("[data-lay]").forEach(b => b.onclick = () => {
+  MULTI.layout = b.dataset.lay; document.querySelectorAll("[data-lay]").forEach(x => x.classList.toggle("on", x === b)); MULTI.built = ""; buildMulti(); });
+$("#m3").onclick = () => { clearMulti(); addJob(); setTimeout(addJob, 900); setTimeout(addJob, 1800); };
+window.MULTI_READY = true;
+$("#madd").onclick = () => addJob();
+$("#mclear").onclick = () => clearMulti();
+
+// ---------- the loop ----------
+let last = performance.now();
+function tick(dt, now) { RUN.t += dt; pots.forEach(x => x.pot.update(dt)); corner.update(dt); multiTick(now, dt); }
+function paint() { pots.forEach(x => x.pot.draw()); corner.draw(); words(); multiPaint(); }
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  simTick(now); tick(dt, now); paint();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+// for checking it by hand (or from a script): potLab.set(0.6), potLab.step(800), potLab.finish()
+let fakeNow = 0;
+window.potLab = { set: p => { sim = null; running = false; setTarget(p); }, finish, reset, corner: setCorner, multi: MULTI, addJob,
+  step(ms) { fakeNow = Math.max(fakeNow, performance.now()); for (let i = 0; i < ms / 16; i++) { fakeNow += 16; simTick(fakeNow); tick(.016, fakeNow); } paint();
+    return pots.map(({ pot }) => ({ id: pot.d.id, stage: pot.S.stage, p: +pot.S.p.toFixed(2), lidY: +pot.S.lid.y.toFixed(1), foam: +pot.S.foam.toFixed(2), steam: pot.S.steam.length })); } };
+</script>
+</body>
+</html>

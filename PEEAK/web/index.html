@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>peeak.</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="app.css">
+<script>/* the saved palette goes on before anything is drawn, so the page never flashes the default colours */
+try { (function () { var p = JSON.parse(localStorage.getItem("peeak.palette") || "null"), r = document.documentElement;
+  if (p && p.id && p.id !== "default") r.setAttribute("data-pal", p.id);
+  if (!p || p.calm !== false) { if (!p || p.id !== "contrast") r.classList.add("calm"); }   /* Calm style is on unless switched off */
+  if (p && p.id === "custom" && p.custom) { r.style.setProperty("--bg", p.custom.bg); r.style.setProperty("--accent", p.custom.accent); } })(); } catch (e) {}
+</script>
+</head>
+<body>
+<header>
+  <span class="logo"><img src="/icon.png" alt=""><span>peeak<b class="dot">.</b></span></span>
+  <select id="proj" title="Project"></select>
+  <span id="rendered" class="muted"></span>
+  <span class="grow"></span>
+  <!-- View (player redesign 2026-11-26): Compare, the guides and the ambient sound in one menu; it says "Comparing" while on -->
+  <details id="viewdd"><summary class="btn" id="viewsum" title="Compare, guides (G) and ambient sound (M)">View ▾</summary>
+    <div id="viewmenu">
+      <label>Compare<select id="cmp" title="Compare with another version, the previous render or the reference ad"><option value="">Compare: off</option></select></label>
+      <select id="cmpmode" title="How to compare" style="display:none"><option value="side">side by side</option><option value="wipe">wipe</option></select>
+      <label>Guides<select id="guides" title="Guides (G)">
+        <option value="off">Guides off</option><option value="safe" selected>Guides 4:5</option>
+        <option value="tiktok">4:5 + TikTok</option><option value="reels">4:5 + Reels</option><option value="facebook">4:5 + Facebook</option>
+      </select></label>
+      <label>Ambient sound<button class="btn icon" id="ambbtn" aria-label="Ambient sound" title="Ambient sound (rain or a brook): off">🌧</button></label>
+      <label>New renders<button class="btn" id="autorender" title="A fixed preview reloads by itself on the same frame (when paused and you're not typing), instead of the ⟳ button">Auto-refresh: on</button></label>
+    </div></details>
+  <button class="btn" id="afbtn"><span id="afdot"></span><span id="aftxt">⚡ Auto-send</span></button>
+  <!-- notifications (user, 2026-11-21: "a notification feature ... anything related to the process of making the video") -->
+  <span id="notifwrap"><button class="btn icon" id="chimebtn" aria-label="Notifications" title="Notifications"><span id="chimeico">🔔</span><b id="notifbadge"></b></button></span>
+</header>
+<div id="notifmenu" role="dialog" aria-label="Notifications">
+  <div class="nmh"><b>Notifications</b><span class="grow"></span><button class="btn" id="notifsound" title="The ping when something is done">Sound: on</button></div>
+  <div id="notiflist"></div>
+</div>
+<div id="banners">
+  <span id="banner" title="A new render of this version is on disk: reload it (you stay on this frame)">⟳ New render ready · click to reload</span>
+  <span id="updbanner" title="The player itself was changed: reload to get the new version (you stay on this frame)">⟳ Player updated · click to reload</span>
+</div>
+<main>
+  <section id="left">
+    <div id="stagewrap">
+      <div id="lcol">
+        <!-- one Tools button under the logo for the view tools (user, 2026-11-20: "add the draw, overlay, palette, text size,
+             enlarge, all keys, and debug mode into one tool button, with a drop down interface and place it below the peeak. name") -->
+        <span id="toolwrap"><button class="btn" id="toolsbtn" title="Tools: draw, overlay, palette, text size, focus, keys, debug (T)">☰ Tools</button>
+          <div id="toolmenu">
+            <button class="btn ti" id="drawbtn" title="Draw on the frame (D)"><i>✎</i><span>Draw on the frame</span><kbd>D</kbd></button>
+            <span id="ovlwrap" class="tw"><button class="btn ti" id="ovlbtn" title="What is drawn over the picture and the tracks (H turns the readout on and off)"><i>▣</i><span>Overlay</span><b>▸</b></button>
+              <div id="ovlmenu">
+                <label><input type="checkbox" id="ovhud"> Frame / time / data readout on the video <span class="k">H</span></label>
+                <label><input type="checkbox" id="ovclip"> Clip numbers and frames on the tracks</label>
+                <label><input type="checkbox" id="ovticks"> A tick on every frame of the ruler (zoomed in)</label>
+                <label><input type="checkbox" id="ovfio"> Frame.io comments as lines through the tracks</label>
+              </div></span>
+            <span id="palwrap" class="tw"><button class="btn ti" id="palbtn" title="Colour palette (P): hover or use the arrows to preview, click or Enter to keep"><i>◐</i><span>Palette</span><kbd>P</kbd><b>▸</b></button><div id="palmenu"></div></span>
+            <button class="btn ti" id="tsbtn" title="Text size"><i>Aa</i><span>Text size</span><em id="tsval">100%</em></button>
+            <button class="btn ti" id="focusbtn" title="Focus mode: hide the side panel (\)"><i>⤢</i><span id="focustxt">Hide the notes panel</span><kbd>\</kbd></button>
+            <button class="btn ti" id="keysbtn" title="All keys (?)"><i>?</i><span>All keys</span><kbd>?</kbd></button>
+            <button class="btn ti" id="dbgbtn" title="Debug mode (`)"><i>🐞</i><span>Debug mode</span><kbd>`</kbd></button>
+            <button class="btn ti" id="calmbtn" title="Calm style: quieter buttons, softer contrast, muted tracks (not with High contrast)"><i>☾</i><span>Calm style</span><em id="calmval">on</em></button>
+            <button class="btn ti" id="ambkind" title="Which ambient sound the 🌧 button plays"><i id="ambicon">🌧</i><span>Ambient sound</span><em id="ambkindval">Rain</em></button>
+            <div id="lofirow"><i>♪</i><span id="lofiname"></span><button class="btn" id="lofinext" title="Next lofi track">⏭</button></div>
+            <div id="ambvolrow" title="Ambient volume"><span>Volume</span><input type="range" id="ambvol" min="0" max="100" value="35"></div>
+            <div class="tcredit"><span class="hcver"></span>made by kyu · powered by Claude</div>
+          </div></span>
+        <nav id="rail" title="Timelines ([ and ] step through them)"></nav>
+      </div>
+      <div id="stage">
+        <div class="vw" id="vwA">
+          <video id="v" preload="auto" playsinline></video>
+          <video id="vB" class="wipe" preload="auto" playsinline muted style="display:none"></video>
+          <div id="nomatch"></div>
+          <canvas id="ov"></canvas>
+          <div id="wipe"></div>
+          <span class="tag" id="labA" style="display:none"></span><span class="tag" id="labB" style="display:none"></span>
+          <span class="tag" id="cliptag"></span>
+          <div id="dbghud"></div>
+          <div id="drawbar">
+            <button class="btn on" data-tool="pen">Pen</button><button class="btn" data-tool="arrow">Arrow</button><button class="btn" data-tool="box">Box</button>
+            <button class="btn on" data-color="#ff3b30" style="color:#ff3b30">●</button><button class="btn" data-color="#ffd60a" style="color:#ffd60a">●</button><button class="btn" data-color="#ffffff">●</button>
+            <button class="btn" id="dundo">Undo</button><button class="btn" id="dclear">Clear</button>
+          </div>
+        </div>
+        <div class="vw" id="vwB" style="display:none"><span class="tag" id="labB2" style="right:8px"></span>
+          <div id="refnote"></div>
+          <div id="rscrub" title="Drag to move the reference (it goes free)"><div id="rsfill"></div><div id="rsknob"></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="ctl">
+      <button class="btn" id="play" aria-label="Play or pause" title="Play / pause (Space)">▶</button>
+      <button class="btn" id="back" title="One frame back (←)">−1f</button>
+      <button class="btn" id="fwd" title="One frame forward (→)">+1f</button>
+      <span id="tc">00:00:00:00</span>
+      <span id="fr" class="muted"></span>
+      <span id="shuttle" title="J / L shuttle: K or Space stops it"></span>
+      <button class="btn" id="loopbtn" title="Loop the I–O range, else the picked clip, else the timeline (R)">⟲ Loop</button>
+      <button class="btn" id="exportbtn" title="Export this timeline: you export it in CapCut, and peeak. checks it, names it for its hook and files it in the job's folder">⤓ Export</button>
+      <button class="btn primary" id="postbtn" title="Approve & post: export every hook that goes up (you press Export in CapCut, hook after hook), named <Notion name>_H1…, then the folder and your Frame.io project open so you can drag them in">✓ Approve & post</button>
+      <span id="refbar"><button class="btn on" id="rlink" title="Linked: the reference plays and pauses with the cut. Click to set it free.">🔗 Ref linked</button><button class="btn" id="ralign" title="Line the reference's current moment up with the cut's current moment">Align ref here</button><button class="btn" id="rhear" title="Switch the sound between the cut and the reference">🔈 Hear ref</button><span id="rtime" class="muted"></span></span>
+      <span class="grow"></span>
+      <span id="range"></span>
+      <select id="rate" title="Speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>1.5</option><option>2</option></select>
+    </div>
+    <div id="split" title="Drag to trade picture size for track height · double-click resets"></div>
+    <div id="lanes">
+      <canvas id="cv"></canvas>
+      <div id="lanebar">
+        <button class="btn" id="zoomout" aria-label="Zoom out" title="Zoom out (−, or Ctrl+scroll on the tracks)">−</button>
+        <span id="zoomtxt">whole timeline</span>
+        <button class="btn" id="zoomin" aria-label="Zoom in" title="Zoom in (=, or Ctrl+scroll on the tracks)">+</button>
+        <input type="range" id="tlpos" min="0" max="1000" value="0" title="Move along the timeline (or scroll on the tracks); zoom in first">
+        <button class="btn" id="fit" title="Fit the whole timeline (F)">Fit</button>
+        <button class="btn on" id="snapbtn" title="Snap the playhead to the start and end of clips while you drag it (S; hold Alt to drag freely)">🧲 Snap</button>
+        <label>Issues on clips <select id="iss"><option value="2" selected>problems + notes</option><option value="1">+ warnings</option><option value="9">off</option></select></label>
+        <span class="grow"></span><span title="Click a clip to pick it · hover for a preview · drag the ruler to scrub (it snaps to clip edges) · scroll to move · Ctrl+scroll to zoom"><kbd>?</kbd> all keys</span>
+      </div>
+    </div>
+  </section>
+  <button id="sidetog" aria-label="Show or hide the notes panel" title="Hide the notes panel (\)">›</button>
+  <aside id="right">
+    <div class="sec" id="afstrip"></div>
+    <div class="sec" id="jobstrip"></div>
+    <div class="sec" id="dbgsec">
+      <h2>🐞 Debug mode <span class="grow"></span><label class="muted"><input type="checkbox" id="dbghudon"> readout on the video</label></h2>
+      <textarea id="dbgtext" placeholder="Something wrong, or an upgrade you want? Write it here. Saving keeps it with what's on screen and the log below, for Claude. (Ctrl+Enter saves)"></textarea>
+      <div class="row" style="margin-top:5px">
+        <button class="btn primary" id="dbgsave" title="Saves your words, what's on screen and the log in PEEAK\debug\reports">Save for Claude</button>
+        <button class="btn" id="dbgcopy" title="Copies the same report as text, to paste in the chat">Copy report</button>
+        <button class="btn" id="dbgpickbtn" title="Point at any part of the screen to see its name; a click adds the name to your report (Esc stops)">🎯 Name parts</button>
+      </div>
+      <div id="dbgsaved"></div>
+      <details data-k="frame" open><summary>At this frame</summary><div class="dbgkv" id="dbgframe"></div></details>
+      <details data-k="player"><summary>Player</summary><div class="dbgkv" id="dbgplayer"></div></details>
+      <details data-k="server"><summary>Auto-fix and server</summary><div class="dbgkv" id="dbgserver"><div class="muted">Asking the server…</div></div></details>
+      <details data-k="files"><summary>Files of this version</summary><div class="dbgkv" id="dbgfiles"></div></details>
+      <details data-k="log"><summary>Log <span id="dbglogn" class="muted"></span></summary>
+        <div class="filters" id="dbglogf" style="margin-top:5px"><button class="btn on" data-f="all">All</button><button class="btn" data-f="err">Problems</button><button class="btn" data-f="api">Server calls</button><button class="btn" data-f="video">Video</button><button class="btn" data-f="ui">Clicks and keys</button><button class="btn" data-f="state">Changes</button><button class="btn" data-f="clear" title="Empty the log">Clear</button></div>
+        <div class="dbglog" id="dbglog"></div></details>
+      <details data-k="reqs"><summary>Server requests and errors</summary><div class="dbglog" id="dbgreqs"></div></details>
+      <details data-k="try"><summary>Try it (nothing is saved)</summary>
+        <div class="row" id="dbgtry"><button class="btn" data-t="chime">🔔 Test the chime</button><button class="btn" data-t="progress">Sample: Claude working</button><button class="btn" data-t="done">Sample: fix ready</button><button class="btn" data-t="deaf">Sample: not listening</button><button class="btn" data-t="cooking">Sample: 3 jobs cooking</button></div></details>
+    </div>
+    <div class="sec" id="clipsec" style="display:none"></div>
+    <div class="sec" id="now"><h2>On screen</h2><div class="muted">Loading…</div></div>
+    <!-- the player redesign (2026-11-26, user: "less cluttered, more straightforward"): the tabs right under the strips, the list
+         filling the panel, and one box at the bottom that writes a note or asks peeak. (Note / Ask switch) -->
+    <div class="sec" id="ltabsec">
+      <div class="row" style="margin:0;justify-content:space-between">
+        <div class="ltabs"><button class="btn on" data-l="notes">Notes</button><button class="btn" data-l="history" title="Every note on this job, every version, earliest first: trace back what you asked to change">History</button><button class="btn" data-l="review">Review <span id="rcount"></span></button><button class="btn" data-l="frameio" title="The reviewer's Frame.io comments on this job, round by round, the first on top (no need to open Frame.io)">Frame.io <span id="fcount"></span></button><button class="btn" data-l="strat" title="What this job's strategist usually asks on Frame.io, from every editor's jobs">Strategist</button><button class="btn" data-l="media" title="B-roll library, Pics.io and AI clips for this revision">Media</button></div>
+        <div class="filters" id="filters"></div>
+      </div>
+    </div>
+    <div id="list"></div>
+    <div id="cbox">
+    <div class="cmode" role="tablist" aria-label="What the box does"><button class="btn on" data-cm="note" role="tab" aria-selected="true">Note</button><button class="btn" data-cm="ask" role="tab" aria-selected="false" title="Ask peeak.'s AI editor about this moment, or have it make a change in V1">Ask peeak.</button></div>
+    <div class="sec" id="composer">
+      <h2>Note at <span id="ntc">00:00:00:00</span> <span id="nclip"></span></h2>
+      <textarea id="ntext" placeholder="What needs changing here? (Enter saves, Shift+Enter new line)"></textarea>
+      <div class="row">
+        <label class="muted"><input type="checkbox" id="nall" checked> Every timeline with this moment</label>
+        <span id="dinfo" class="muted"></span>
+        <span class="grow"></span>
+        <button class="btn primary" id="nsave">Add note</button>
+        <button class="btn" id="sendbtn" title="Hand every note you've added to Claude now, in one round">Send to Claude</button>
+      </div>
+      <div id="saved"></div>
+    </div>
+    <div class="sec" id="asksec">
+      <h2>Ask peeak. <span class="muted" style="font-weight:400">at <span id="askat">00:00:00:00</span></span><span class="grow"></span><button class="btn ctlx" id="askclear" title="Clear this conversation">Clear</button></h2>
+      <div id="asklog"></div>
+      <textarea id="asktext" rows="2" placeholder="Ask about this moment (why this B-roll?), or tell it a change (start this B-roll on the word mom)"></textarea>
+      <div class="row">
+        <span class="muted" style="font-size:12px">Ask = read only · Do it = changes V1, re-renders</span><span class="grow"></span>
+        <button class="btn" id="askq" title="A question: nothing is changed (Enter)">Ask</button>
+        <button class="btn primary" id="askdo" title="Make this change in the CapCut project V1, then re-render the previews (Ctrl+Enter)">Do it in V1</button>
+      </div>
+    </div>
+    </div>
+  </aside>
+</main>
+<div id="hover"><div id="hthumb"></div><div id="htc"></div><div id="htxt"></div></div>
+<div class="sheet" id="keys"><div class="box">
+  <h3>Keys <span class="muted" style="font-size:12.5px;font-weight:400;margin-left:8px">click a key, then press the one you want</span><span class="grow"></span><button class="btn" id="keyreset" style="display:none">Back to the defaults</button><button class="btn" data-close>Close</button></h3>
+  <div class="keys">
+    <div><kbd>Space</kbd></div><div>Play / pause</div><div><kbd>←</kbd> <kbd>→</kbd></div><div>One frame back / forward</div>
+    <div><kbd>L</kbd></div><div>Play forward · again for 2× and 4×</div><div><kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></div><div>One second</div>
+    <div><kbd>J</kbd></div><div>Play backward · again for 2× and 4×</div><div><kbd>Home</kbd> <kbd>End</kbd></div><div>Start / end of the timeline</div>
+    <div><kbd>K</kbd></div><div>Stop</div><div><kbd>↑</kbd> <kbd>↓</kbd></div><div>Previous / next clip on the track</div>
+    <div><kbd>I</kbd> <kbd>O</kbd> <kbd>X</kbd></div><div>Range in / out / clear</div><div><kbd>Esc</kbd></div><div>Unpick the clip · close this sheet</div>
+    <div><kbd>R</kbd></div><div>Loop the range, else the picked clip, else the timeline</div><div><kbd>[</kbd> <kbd>]</kbd></div><div>Previous / next timeline</div>
+    <div><kbd>N</kbd></div><div>Write a note (Enter saves, Shift+Enter new line)</div><div><kbd>G</kbd></div><div>Cycle the guides</div>
+    <div><kbd>D</kbd></div><div>Draw on the frame (Ctrl+Z undoes a mark)</div><div><kbd>F</kbd></div><div>Fit the tracks to the whole timeline</div>
+    <div><kbd>\</kbd></div><div>Focus mode: hide the side panel</div><div><kbd>?</kbd></div><div>This sheet</div>
+    <div><kbd>`</kbd></div><div>Debug mode: debug panel, log, reports for Claude</div><div><kbd>H</kbd></div><div>Frame / time readout on the video on or off</div>
+    <div><kbd>=</kbd> <kbd>−</kbd></div><div>Zoom the tracks in / out</div><div><kbd>S</kbd></div><div>Snap the playhead to clip edges on or off</div>
+    <div><kbd>P</kbd></div><div>Colour palette: ↑ ↓ preview, Enter keeps, Esc goes back</div><div><kbd>T</kbd></div><div>Tools menu (under the logo)</div>
+  </div>
+  <p class="muted" style="margin:14px 0 0">Mouse: click a clip to pick it · drag the ruler to scrub: the playhead snaps to the start and end of clips (hold Alt to drag freely) · scroll on the tracks to move along them, Ctrl+scroll to zoom · the slider under the tracks moves along the timeline · hover the tracks for a preview · drag the bar above the tracks to resize them, double-click it to reset.</p>
+</div></div>
+<div class="sheetask" id="asksheet"><div class="box"><h3 id="asktitle"></h3><div id="askbody"></div>
+  <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" id="askno">Cancel</button><button class="btn primary" id="askyes">OK</button></div></div></div>
+<!-- Export done (user, 2026-11-20: "an exporting done page, that will tell what project in capcut it is, and also where it will be saved") -->
+<div class="sheet" id="expdone"><div class="box expbox"></div></div>
+<div class="sheet" id="batch"><div class="box bxbox"></div></div>
+<div id="toast"></div>
+<div id="dbgpick"><span></span></div>
+<!-- the start screen (user, 2026-11-20: "a login screen for the notion name and id, then a main menu where you can click
+     start job ... sorts the oldest ones"): opens first in the app; the peeak. logo comes back here -->
+<section id="home" aria-label="peeak. home">
+  <div class="hwrap">
+    <!-- the top bar (menu redesign 2026-11-26, user: "fix the clutter ... more minimalistic"): the logo, the checks' health,
+         News, and the four places that were big tiles at the bottom (same ids and handlers, now small buttons) -->
+    <div class="hlogo"><img src="/icon.png" alt=""><span>peeak<b class="dot">.</b></span><span id="hver"></span>
+      <div class="htop">
+        <span id="hhealth" class="hhealth"></span>
+        <button class="htopbtn" id="hbell" title="News: what changed" aria-label="News"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span class="hdot"></span></button>
+      <div class="htiles">
+        <button class="htile" id="hreview"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V9"/><path d="M8.5 13h4M8.5 16.5h6"/>
+          <path d="M20.3 3.7a1.6 1.6 0 0 1 0 2.3l-6.6 6.6-3 .8.8-3 6.6-6.7a1.6 1.6 0 0 1 2.2 0z"/></svg></i><b>Review</b><span>The player: previews and notes</span></button>
+        <button class="htile" id="hnotion"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5.2 4.6 15.6 3.8c1.3-.1 1.6 0 2.4.6l3 2.1c.5.4.7.5.7.9v11.5c0 .7-.3 1.2-1.2 1.2l-12 .7c-.7 0-1-.1-1.4-.6l-2.4-3.1c-.4-.6-.6-1-.6-1.5V5.8c0-.6.3-1.1 1.1-1.2z"/>
+          <path d="M9 9.2v7.6M9 9.2l6 7.6M15 8.6v8.2M7.8 9.2h2.4M13.8 8.6h2.4M7.8 16.8h2.4" stroke-linecap="round"/></svg></i><b>Notion</b><span id="hnotiontxt">Through Claude</span></button>
+        <button class="htile" id="hsetup"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></i><b>Setup</b><span id="hsetuptxt">Media folders, checks</span></button>
+        <button class="htile" id="hcustom"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.4-.5-.8-.5-1.3 0-.9.8-1.6 1.8-1.6H17a4 4 0 0 0 4-4c0-4.5-4-8.2-9-8.2z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="7.8" r="1"/></svg></i><b>Customize</b><span>Palette, the cooking pot</span></button>
+      </div>
+      </div>
+    </div>
+    <div id="hlogin" class="hcard"></div>
+    <div id="hmenu">
+      <div class="hhello"><span id="hhi"></span><span id="hsum" class="hsumline"></span><button class="hlink" id="hswitch">Switch editor</button></div>
+      <!-- the top bar's Notion, Setup and Customize open here, under the greeting -->
+      <div id="hboxes"><div id="hnotionbox" class="hcard"></div><div id="hsetupbox" class="hcard"></div><div id="hcustombox" class="hcard"></div></div>
+      <!-- Control (2026-11-23, user: "do the one control place"): what needs you, what's ready, what's working (js\12-control.js) -->
+      <div class="hctl" id="hctl"></div>
+      <!-- the right-hand column on a wide window: your jobs first, then News, Points and Strategists folded -->
+      <div class="hright">
+      <!-- the job tabs live here on the menu, animated (user, 2026-11-20: "put the tabs on the menu, with interactive
+           animations"); the Media tab stays in the player -->
+      <div class="hcard" id="hjobscard">
+        <div class="hrow"><h2>Your jobs</h2><span class="grow"></span><span id="hsrc" class="muted"></span><button class="btn" id="hbatchbtn" title="Batch export: export and name the hooks of several finished jobs in one go, ready to drag into Frame.io">⤓ Batch export</button><button class="btn" id="hrefresh" title="Get the newest list">⟳</button></div>
+        <div id="hnight"></div>
+        <div id="hbatch"></div>
+        <nav class="htabs" id="hjtabs"><span class="hind"></span></nav>
+        <div id="hreq"></div>
+        <div id="hjobs"><div class="muted">Loading your jobs…</div></div>
+      </div>
+      <!-- News and Points fold out with one click and fold away with the next (user, 2026-11-20: "make them work like drop down
+           tabs ... call it News with a newspaper icon ... a red dot to signify something changed ... Points with a coin icon") -->
+      <div class="hacc" id="haccnews">
+        <button class="hacch" id="hnewsbtn" aria-expanded="false"><i class="hai" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2h-1"/><path d="M7.5 9h6M7.5 12.5h6M7.5 16h4"/></svg></i><b>News</b><span class="hdot" title="Something new"></span><span class="hsum" id="hnewssum"></span><span class="hchev">▾</span></button>
+        <div class="haccb"><div class="haccin"><div class="hfeed" id="hfeed"></div><div class="hnudges" id="hnudges"></div></div></div>
+      </div>
+      <div class="hacc" id="haccpts">
+        <button class="hacch" id="hptsbtn" aria-expanded="false"><i class="hai" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.8l1.25 2.55 2.8.4-2.03 1.98.48 2.79L12 14.2l-2.5 1.32.48-2.79-2.03-1.98 2.8-.4z"/></svg></i><b>Points</b><span class="hsum" id="hptssum"></span><span class="hchev">▾</span></button>
+        <div class="haccb"><div class="haccin"><div class="htally" id="htally"></div></div></div>
+      </div>
+      <!-- Strategists (user, 2026-11-21, relayed by the BETA-01 session): every strategist's usual Frame.io asks, learned from
+           every editor's jobs (PEEAK\strategists.json, written by tools\strategist_notes.py), with a search box -->
+      <div class="hacc" id="haccstr">
+        <button class="hacch" id="hstrbtn" aria-expanded="false"><i class="hai" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></svg></i><b>Strategists</b><span class="hsum" id="hstrsum"></span><span class="hchev">▾</span></button>
+        <div class="haccb"><div class="haccin"><div class="hstr">
+          <div class="hstrtop"><input type="text" id="hstrq" placeholder="Search a strategist, an ask, a job (CR-045) or their words" autocomplete="off" spellcheck="false"></div>
+          <div class="hstrmeta" id="hstrmeta"></div>
+          <div class="hstrlist" id="hstrlist"></div>
+        </div></div></div>
+      </div>
+      </div>
+      <div class="hcredit"><span class="hcver"></span>made by <b>kyu</b> · powered by <b>Claude</b></div>
+    </div>
+  </div>
+</section>
+<script src="app.js"></script>
+</body>
+</html>

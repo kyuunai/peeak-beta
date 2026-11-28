@@ -1,0 +1,540 @@
+MANLY AI AD BRAIN (SHARED COPY, made 2026-11-17 from AI BETA 0.01)
+Spend, ROAS and CPA figures, internal ad codes and the private study files are taken out of this copy; ads are named by rank and theme.
+Started 2026-11-17 from a study of Manly's top 15 AI ads by lifetime Meta spend (Parker pull, 15 Nov 2026). Built the same way as BETA 0.04: one file, rules first, history and data after, every change logged in Part 1.
+
+BETA 0.05 (BETA 0.04 until 2026-11-19) is the brain for real-clip (UGC) editing jobs. This file is the brain for AI-generated ads: how to pick the angle, write and structure the ad, cast it, pace it, caption it, check it and learn from the results. Generation follows GENERATOR below, with the kit's details in A13. Part D carries the generation learnings from past AI jobs and the lead's kit; the OPTIMUM PRIDE kit and OPTIMUM PRIDE\CLAUDE.md cover the tools.
+
+GENERATOR (the lead, Lead Editor, team Slack, 2026-11-27): every AI image and video is generated on Revana (the claude.ai Revana connector). Higgsfield is only for the Topaz video upscale: start nothing else there, and let a job already running there finish and use it. STRICTEST RULE: Seedance 2.5 = 480p ONLY (pass resolution "480p" on every call, because Revana's default is 720p; never draft_id, which re-renders at 1080p), then upscale the clip on Higgsfield with Topaz (topaz_video) before it goes into the edit. Same models as before: Kling 4.0 (kling-4.0) for AI video, Seedance 2.5 (seedance-2.5) only for lip-sync. Quote with get_quote (free) and wait for the user's OK before generate_video. Unsure about a setting: ask the user, who asks the lead; don't guess. tools\ai_rules_guard.py refuses a Seedance call above 480p and any new non-Topaz Higgsfield generation. Where this file or the kit says Higgsfield for generating, read Revana.
+
+HOW TO USE THIS FILE
+- Before any AI ad: read Parts 1 to 3 and Parts A and B. Look up the winner library (Part C) for the nearest winner to the brief, and Part D before generating.
+- If you are giving this to Claude: send the whole file and tell it to work from AI BETA 0.01.
+- If two rules seem to disagree, this order decides: the current brief, the Strategist's notes and the concept's reference ad, then Parts A and B of this file, then BETA 0.05 L8.4 (the old Part F) (the old AI playbook, kept for the record), then the OPTIMUM PRIDE kit.
+- Anything marked DEFAULT in Part 3 is followed until the Lead Editor or Strategist decides it.
+
+WHAT'S IN THIS FILE (use Ctrl+F on the label)
+PART 1   What changed, version by version
+PART 2   Conflicts settled
+PART 3   Not confirmed yet (decisions for the Lead Editor or Strategist)
+PART A   Parameters: angle, lane, hook, body, ending, look, cast, pace, captions, delivery, platform
+PART B   Protocols: how this file is kept, the gates, compliance
+PART C   Winner library: the top 15 AI ads, what each does and why it won
+PART D   Generation learnings (Revana, Higgsfield, Kling, Seedance, GPT Image) from CR-023, CR-003 and the lead's kit
+PART E   History: errors and learnings from AI jobs (newest job at the bottom)
+PART F   Tools and data
+
+WHERE IT LIVES
+- Desktop\BETA-01\AI BETA 0.01.txt (the live one). The 5 pm daily sync copies it to GitHub (<github account>/manly-beta-brain, private) and PHAT BOI with the rest of BETA-01.
+- The study data is in Desktop\BETA-01\AI ad study\ (clips and frame grids stay on the PC and PHAT BOI only; GitHub skips media).
+
+NOT INCLUDED
+- Video, audio, logins, the Pics.io key and chat transcripts.
+- The OPTIMUM PRIDE kit's own files (EDITOR_GUIDE.md, skills). Read them for the Higgsfield tools (the Topaz upscale, A13).
+- the lead's drama skill and its four drama-* agents: owner-locked to the lead, so nothing from them is in this file.
+
+
+======================================================================
+PART 1: WHAT CHANGED, VERSION BY VERSION
+======================================================================
+
+AI BETA 0.01 update (2026-11-27)
+- Generator moved to Revana (the lead, team Slack, passed on by the user): see GENERATOR at the top. Seedance 2.5 = 480p only, then a Topaz upscale on Higgsfield; Higgsfield does nothing else; Kling 4.0 for video and Seedance 2.5 for lip-sync stay. tools\ai_rules_guard.py (a PreToolUse hook in the user's Claude settings) refuses a Seedance call above 480p and any new non-Topaz Higgsfield generation.
+
+AI BETA 0.01 (2026-11-17)
+- Started this file at the user's request: "analyze and study the winning AI ads ... then we can start a new and improved system for AI ads just like beta 0.0.4". Built in the BETA-01 tab on the user's word ("Build it here").
+- Source: Manly's top 15 AI and top 15 UGC ads by lifetime Meta spend (Nov 2026). All 15 AI ads were downloaded at 480p and measured with tools\study_ads.py (length, automatic cut count, Whisper transcript, 24-frame grid). Results in AI ad study\2026-11-15 top 15 AI\.
+- New in this version compared with BETA 0.04 Part F4 (the 28 Oct playbook built from competitor ads):
+  1. Script first, styles second: one proven script made in 2 to 3 looks (A2).
+  2. 3 to 5 hooks on every body (A3.4).
+  3. Lanes, each with its own length, pace and caption style, in place of one 50-56 cuts/min bar for everything (A1, A8; confirmed by the user 2026-11-17: "Yes, use lanes", Part 2 item 4).
+  4. Hook rules measured from our own winners: words at 0.0 s, "son" or "teen boy" in line one, plus an outcome, a time frame or a secret (A3).
+  5. A hook library of 8 shapes, each tied to a winning Manly ad (A3.3).
+  6. Standard Day 1 / 3 / 7 / 14 / 30 timeline (A4.2).
+  7. The body route shot set for every mechanism claim (A4.1).
+  8. A fixed proof-and-offer ending block (A5).
+  9. A story beat sheet for the long lane (A4.3), and the "brand shown, not said" rule for stories (A4.3).
+  10. New formats: confession story, kid-dialogue drama, song story, product debate, mascot offer, AI authority, choose-a-path (A1).
+  11. Proven angles to reuse across formats (A2.3).
+  12. A series cast (A7.2).
+  13. Caption style per lane (A9).
+  14. 4:5 and 9:16 delivery (A10).
+  15. The references-first consistency kit (A7).
+  16. A QC and compliance gate before anything is posted (A11).
+  17. A weekly results loop that updates this file (A12).
+
+AI BETA 0.01, 2026-11-27: the lead's kit merged (user: "lets compare both first then improve the AI beta rule we have with the kit jeremy gave us")
+- Compared with the AI side of the lead's Manly Editor Kit (claude-portable-setup-main, 26 Nov 2026): manly-ad-standards, the 12 manly-ai-* format skills, manly-production-brain (which_format, the AI playbook, team knowledge), ai-ad-finisher, ve-ai-editor, viewer-eye, drama-final-boss-qa and the AI memory notes. The comparison: AI ad study\2026-11-27 the lead kit vs AI BETA.md. the lead's drama skill and its four agents are owner-locked to him: nothing from them is here.
+- Platform: the user chose the lead's rule ("Follow the lead's rule"), the same day as GENERATOR at the top. A13 adds the kit's details: Kling 720p, the Topaz chunks, audio on, Sume, Revana's limits (Part 2 item 5).
+- New: A1.0 format routing, Lane 4 (test formats), A4.6 (chorus), A7.7 (colour code), A7.8 (talking objects), A7.9 (shots that must look real), A13, Part D "Jobs" and "Kling", Part 2 items 5-7, Part 3 items 10-18.
+- Changed: A0 steps 6 and 7 (the pilot), A2.2, Lane 1d, A3.1, A3.4, A4.1, A4.4, A6, A7.1-A7.5 (one outfit per story state, the lock, product stills), A9, A10, A11 (the viewer's eye, joins, words and mouths, AI faults, product truth, compliance, evidence, re-run), Part B item 5, Part D (references, Seedance speech, blocks), Part 3 item 6.
+- Pace re-measured the same day (user: "Yes, re-measure"): all 15 winners on the full-quality files with two cut rules, the disputed cuts checked by eye. Story and song ads cut 30-55% faster than the first study counted. A1, A8 and Part C carry the new counts (Part 2 item 8); tools\study_ads.py counts both ways now.
+- Kept ours (measured on our winners, or stricter): words at 0.0 s naming the son, the brand at 1-8 s in Lane 1, the series cast, the 24 fps build (Part 3 item 10), element ids rejected on Kling i2v, single-shot speaking stills, live quotes over price tables, the -21 dB music bed, and CO-MINORS-01 over every kit idea that shows or describes a minor's body (Part 2 item 6).
+
+
+======================================================================
+PART 2: CONFLICTS SETTLED
+======================================================================
+
+1. Old F4 hook rule "the first frame is the problem body part or the product, never scenery" vs our winners: every one of our 15 winners opens on a person or a character speaking (a mum, a son, a nanny, a talking bottle), with the problem in the words, not always in the picture. SETTLED: the first frame shows the speaker or the hero in the problem moment, and the words start at 0.0 s (A3.1). Scenery-only openings stay banned.
+2. Old F4 "the first frame shows the product" vs story winners that never show or say the product until late: SETTLED by lane (A1). Short lane: product or brand inside the first 10 s (winners: 1 to 8 s). Story lane: product late, often never named out loud (A4.3).
+3. Old F4 format list (A mechanism, B timeline, C social-proof chorus, D offer skit) is kept and extended by the lanes and formats in A1. Nothing from it is dropped.
+4. Pacing (user, 2026-11-17: "Yes, use lanes"). The old F4 bar (50-56 picture changes a minute, no hold over 3 s, for every AI ad) is replaced by the pace for each lane in A8. Every one of our 15 winners was slower than that bar: short ads 36-51 a minute, stories 9-28 (re-measured 2026-11-27, item 8). This also answers F4's open question 11: dialogue and story formats get longer holds. The short lane stays near the top of its range (36-51).
+5. Generation platform (2026-11-27). Our AI jobs generated on Higgsfield; the lead's team rule (Lead Editor, 18 Nov 2026) says Revana for everything and Higgsfield only for the Topaz upscale. SETTLED by the user ("Follow the lead's rule") and by the lead's team Slack message the same day: GENERATOR at the top, details in A13.
+6. Kit ideas not imported (2026-11-27). Older notes in the lead's kit put a teen in a towel or the shower, prompt "small body", reshape his chest, use a real boy's face as an identity reference, or keep real competitor branding. SETTLED: CO-MINORS-01 (BETA 0.05) and Part 3 item 2 win; the kit's own current compliance rules agree.
+7. Outfits (2026-11-27). A7.2 said the outfit never changes inside an ad; CR-003 (Part E) and the kit both need an "after" outfit. SETTLED: face and hair never change; one outfit per story state (A7.2).
+8. Pace numbers (2026-11-27, user: "Yes, re-measure"). The 11-15 study's counter (a colour-histogram jump) missed cuts between same-colour shots, so story and song winners read 30-55% low (#9 21 vs 36 a minute, #14 12 vs 28, #3 18 vs 27). All 15 were re-measured on the full-quality files (the lead's "Manly Top 30 Ads" Drive folder) with that rule plus PySceneDetect's adaptive rule, and the disputed cuts were checked by eye. SETTLED: A1, A8 and Part C use the new counts. The kit's scene-detection numbers match within 1 a minute on #3, #7, #9 and #14; its #1 (60) is probably another cut of that ad. tools\study_ads.py now counts both ways.
+
+
+======================================================================
+PART 3: NOT CONFIRMED YET
+======================================================================
+These need the Lead Editor or Strategist. Follow the DEFAULT until one is made. Items 2 to 7 are things our winning ads do that our own rules forbid. Spend alone doesn't make them safe: they are listed so a person decides.
+
+1. Pacing: SETTLED 2026-11-17, moved to Part 2 item 4.
+2. Competitor brands. Winners #2, #6, #11 and #14 name or show Old Spice, Dove, Lynx and a Coles store. Our rule is blank, same-shape bottles in their original colours and category words ("supermarket soaps", "big soaps"). DEFAULT: our rule (blank bottles, no names).
+3. Shirtless teens. Winners #1, #2, #5, #7 and #15 show a shirtless or bare-chested teen. Our rule: the teen is always clothed, product on hands and forearms only. DEFAULT: our rule.
+4. Numbers. Winners use "-27% in 3 days", "34% lower testosterone", "3,000 chemicals", "Europe bans 1,300". Our rule: only stats the script and the product master back. DEFAULT: our rule. Any number in a new script goes to the Strategist.
+5. Strong health claims: "man boobs", "testosterone", "grow past six foot", "estrogen". DEFAULT: only when the brief's script says it, word for word. Flag it in the QC report.
+6. Realistic AI people. #2 is a realistic AI man presenting with authority in a store aisle; #5 is a realistic 3D teen. DEFAULT: stylised (Pixar, clay, 2D) for people; a realistic presenter only when the brief asks, never called a doctor unless the brief says so, and ask whether an AI disclaimer is needed. The kit's realistic formats (AI-UGC avatars, AI-Scene, photoreal cinematic stories, baby drama) follow this default too: AI-Scene's blended ROAS was 0.87, and CR-106, a photoreal remake of #12/#13, ran 0.66 against the original's 0.87.
+7. "I use it" testimonials from AI characters (#9 is told by the son). DEFAULT: a story told by a character is fine; a character presented as a real customer review is not.
+8. 4:5. Five winners (#3, #4, #6, #12, #13) are 4:5. DEFAULT: deliver 9:16, plus a 4:5 when the brief or the media buyer asks.
+9. Kill rule for the weekly loop (A12). DEFAULT: flag, don't kill. An angle that stays under break-even after a fair test spend is flagged to the Strategist; stopping it is their call.
+Items 10-18 came from comparing the lead's kit (2026-11-27). Each needs the user, the lead or the Strategist.
+10. Frame rate. A10 and Part D build Kling ads at 24 fps end to end; the kit and BETA 0.05 deliver 30 fps constant, "not 24". DEFAULT: ours (converting 24 fps clips to 30 judders, Part D). Ask the lead.
+11. End card. A5 ends on a proof-and-offer card; the kit shows a Manly end card only when the brief supplies one. DEFAULT: A5 (our winners end this way).
+12. AI product imagery. The kit says never an AI product shot; CR-003 rebuilt its end card with GPT Image from real photos (Part E). DEFAULT: product close-ups and the end card come from the real packshot or real photos composited in the edit; a generated bottle only as a prop inside a scene, its label letter-checked (A7.5).
+13. Pace bands: SETTLED 2026-11-27 (all 15 re-measured), moved to Part 2 item 8.
+14. Winner tags (Part C). Settled by the file names in the lead's study folder: #3 and #4 (SUNO C2, C1), #11 and #14 ("AI song") are songs; Lane 2 says so now. Still open: the kit says #1 is real B-roll plus generated shots, #10 is narrated, not sung, and #4 breaks our minors or competitor default without being listed in items 2-3; one more top AI ad (a skeleton timeline) is missing from Part C. DEFAULT: ours until the clips are re-checked.
+15. Hook box. The kit puts no hook box on AI animation, though #7 and #10 open on one. DEFAULT: follow the reference ad; none otherwise.
+16. Edit-side fixes. Part E fixes clips in the edit (held frames, reversed play, a 0.9x retime, a scaled hand); the lead's team notes say no speed changes as fixes and all motion is generated. DEFAULT: ours, cheapest fix first, speed changes within 1.15x (Part D), each one named in the QC note.
+17. Gates. The kit stops at the plan, the stills and the clips; we stop once (A0 step 6) and pilot 3 clips (A0 step 7). DEFAULT: ours.
+18. 4:5 file names. R-OUT-02 (BETA 0.05) has no 4:5 pattern; the kit adds "_4x5". DEFAULT: the same names in a 4x5 folder beside FULL.
+
+
+======================================================================
+PART A AND PART B: THE RULES IN FORCE
+======================================================================
+
+GOAL: make AI ads that scale like our winners, faster and with fewer credits, by starting from what already won.
+
+
+======================================================================
+PART A: PARAMETERS / GUIDELINES
+======================================================================
+
+A0. JOB ORDER (every AI ad)
+1. Read the brief, the script and the reference ad.
+2. Find the nearest winner in Part C: same angle, same lane or same hook. Write it in the plan ("nearest winner: #4, same script lane").
+3. Pick the lane (A1) and the format. Map the script onto the lane's structure (A4).
+4. Write the hooks (A3): 3 to 5 for the one body.
+5. Lock the cast and look (A7): character sheets, set plates and packshots as references (A7.3), CONSISTENCY_LOCK.md.
+6. One check gate: show the references, the shot list, the hooks and the credit quote for the whole video, and say where it generates (A13). Check the balance first (Revana for generation; Higgsfield's pool, used for Topaz, is shared with the team and runs out within hours).
+7. On the go: pilot the 3 riskiest clips first (a speaking line, a hand or prop action, a product shot) against the lock, then generate every scene from the references, still first, then that still as the start frame, to the end. Redo any clip that drifts. Log every job (Part D, Jobs) and upscale with Topaz (A13). No extra stop unless a pilot clip fails.
+8. Edit to the lane's pace and captions (A8, A9). End on the ending block (A5).
+9. QC gate (A11). Fix, then deliver to OPTIMUM PRIDE\AI videos with BETA 0.05's naming (R-OUT-02).
+10. Log errors and learnings in Part E, and add the ad to the weekly loop (A12).
+
+Stop only at the gate in step 6, for a real decision, or if the credits would pass the quote.
+
+
+A1. LANES AND FORMATS
+Pick one lane per ad. The lane sets the length, the pace, the caption style and where the product goes.
+
+A1.0 Route from the Concept Name: the format field just before TOF/MOF/BOF (the lead's which_format). Mixed codes: the first one leads.
+- AI ANIMATION: Lane 1 (Lane 2 when the script is a story). Inside the body or x-ray: A4.1.
+- AI SONG ANIMATION: Lane 2c (a 60 s mechanism song is paced as Lane 1).
+- Talking bottle, mascot or product podcast: Lane 3.
+- Clay, crochet or whiteboard: A7.1 for the look, or Lane 4.
+- AI B-ROLL (real B-roll plus a few generated shots): its real clips follow BETA 0.05's clip rules; the generated shots follow this file.
+- AI-UGC, AI-SCENE, cinematic or baby drama: realistic people, so Part 3 item 6 first.
+
+LANE 1: SHORT MECHANISM / TIMELINE (the biggest spenders: #1, #2, #4, #5, #9, #15)
+- Length 50-75 s. Voiceover about 2.6-3.3 words a second.
+- Pace 36-51 hard cuts a minute (average shot 1.2-1.6 s; re-measured 2026-11-27, Part 2 item 8). The timelines run slower: #7 (1 min 54 s) about 28, and #5 about 18 because its 3D shots move inside the shot; slow cuts need moving shots.
+- Brand said or shown in the first 10 s (winners: 1-8 s; #2 at 36 s is the exception, it sells the problem first).
+- Formats:
+  a. Mechanism explainer: the body route (A4.1). (#1, #2, #4)
+  b. Timeline: Day markers (A4.2). (#5, #7, #9)
+  c. Choose-a-path: two boys, two mums, one switched. (#15)
+  d. AI authority: one presenter in a real place warning the mum. (#2; see Part 3 item 6) The setting shows who the presenter is, never a badge, name card, scrubs or credential (a named-dermatologist card ran 0.59). A proof overlay by 5 s, then one every 5-10 s. An AI disclaimer, when asked for, is one small line at the bottom left.
+
+LANE 2: LONG STORY (#10, #12, #13 spoken; #3, #11, #14 sung)
+- Length 2-5 min. Pace: spoken stories 9-12 hard cuts a minute (average shot 5-6.5 s), songs 15-28 (average shot 2.2-3.8 s); re-measured 2026-11-27. Holds are fine while someone speaks.
+- The product comes late (65-110 s in the short stories, near the end in the 4-5 min ones). In 5 of the 7 stories the brand is never said out loud: the bottle is shown and the mum tells you to read the back label.
+- Formats:
+  a. Confession: an outsider who knows a secret (a nanny, a nurse) tells it in first person. (#3, #14, both sung)
+  b. Kid-dialogue drama: overheard family lines in the car or at home, the mum works it out. (#12, #13)
+  c. Song story: a Suno song sung from the mum's side, rhymed, about 1.8-2.4 words a second. (#3, #11, #14; #10 narrated or sung, Part 3 item 14; CR-003 was made this way)
+
+LANE 3: CHARACTER / OFFER (#6, #8)
+- Length 60-90 s. The product is a talking character.
+- Formats:
+  a. Product debate: the Manly bottle against a blank rival bottle on a podcast set. The pace comes from pop-up cards and reactions, not cuts (about 9 hard cuts a minute on a static set). (#6)
+  b. Mascot offer: the bottle sells the deal, reverse-psychology hook, value pops, scarcity. (#8)
+
+LANE 4: TEST FORMATS (from the lead's kit: market ads only, no Manly winner yet; make one short test first)
+- Whiteboard: 60-100 s, 20-35 cuts a minute, the product at 44-55% of the runtime. The drawing builds on screen and is never shown finished (CR-030 showed it finished and sold nothing).
+- Crochet / knit: 45-75 s, 24-36 cuts a minute, a "This is my son's ___" hook, a list of failed fixes, and a peer hands over the bottle at 45-65% (nearly half of the knit winner's spend came from viewers 45+).
+- Villain world: 60-80 s, 18-30 cuts a minute. The villain explains the mechanism by 30% and loses to one physical action.
+
+
+A2. SCRIPT FIRST, STYLES SECOND
+1. The script is what wins. #1 and #4 are the same voiceover in two looks (mixed realism and Pixar) and together outspent every other AI script. #12 and #13 are one story with two first lines and both scaled.
+2. When a script wins, make it again in 2 to 3 looks before writing a new one: mixed realism, Pixar, claymation, 2D cartoon. Keep the words; change the cast, sets and look. Keep the messenger and the stylised look too: #2's script with an Australian female authority ran 0.91 against 1.13, and a photoreal remake of #12/#13 (CR-106) ran 0.66 against 0.87.
+3. Proven angles. Reuse these across formats (AI and UGC); each has won more than once:
+   - Nanny / insider secret: AI #3, AI #14, a UGC winner.
+   - "Stops using it for 2 weeks": AI #1, #4, a UGC winner.
+   - "Worst thing / worst gift you can give": AI #2, a UGC winner (the most profitable ad in the account).
+   - Smell noticed by others (car, school, girls, friend group): #9, #11, #12, #13.
+   - Read the back label: #6, #11, #12, #13, #14.
+   - Son withdraws, then comes back: #10, #11.
+
+
+A3. HOOKS
+A3.1 Rules (all 15 winners do these)
+- Words start at 0.0 s. No silent open, no logo, no scenery.
+- The first line names who: "your son", "teenage boys", "my son", "your boys", "a teenage boy".
+- And gives one pull: an outcome, a time frame, a secret, an accusation or a question.
+- The first frame shows the speaker or the hero in the problem moment.
+- Two picture changes inside the first 3 s, with the action already moving in frame 1 (CR-003, Part E).
+- Songs: the first sung word lands by 0.1 s, over the situation, never on a singing face.
+- Never a self-harm or child-in-danger hook (CR-057 ran 0.77).
+
+A3.2 Hook length: the short lane says the whole hook in about 3-4 s. Stories can take 8-15 s, but the first line still lands in the first 3 s.
+
+A3.3 Hook library (each shape with the Manly ad it won on; write new words in the same shape)
+| Shape | Winning line (shape only; write fresh words) | Ad |
+| Timeline promise | "This is what happens when your son stops using big soaps ... for two weeks" | #1, #4 |
+| Timeline promise | "If a teenage boy switched to Manly for 10 days, here's what would happen ..." | #5 |
+| Timeline question | "What comes out of a teenage boy's body after 14 days without his normal body wash?" | #7 |
+| Warning | "This is the worst thing you can give your boys" | #2 |
+| Confession | "I raised a celebrity family's two sons for four years" / "I quit my job as a nanny ..." | #3, #14 |
+| Overheard kid line | "Can I sit in the front today? Because it's stinky in the back" | #12, #13 |
+| Observer question | "Why is a girl at school asking me what body wash I use?" | #9 |
+| Accusation | "You're giving teenage boys ..." (said to the rival bottle) | #6 |
+| Reverse psychology | "Don't get scammed by Manly ..." | #8 |
+| Comparison | "Two boys, both 13, both just hit puberty" | #15 |
+| Emotional line | "She remembers when he'd run to her with stories" | #10 |
+
+A3.4 Hook variants: write 3 to 5 hooks for every body, from at least 2 different shapes. In AI ads a new hook costs only its own shots, so this is cheap. Deliver them as _H1 to _H5 with one shared _body. Each hook opens on its own visual, ends on the body's opening state and never repeats the body's first line. New hook lines go to the Strategist. Judge hooks on CPA and ROAS, not hook rate: across 91 AI concepts in the lead's kit, hook rate didn't predict ROAS.
+
+
+A4. BODY STRUCTURES
+A4.1 Body route (mechanism ads). Each step gets its own inside-the-body shot:
+skin absorbs → into the blood → the liver clears it → hormones and the brain signal properly again → energy, smell and confidence come back.
+Only the steps the script says. Each claim is shown literally (cells, liver, a synapse, a hormone dial), with the word added in the edit.
+Pair each inside shot with an outside shot of what he does. Draw the inside as a cartoon landscape: no organs, blood or wet tissue. Bacteria live in the T-shirt fabric, never on his skin. One metaphor per mechanism, shown reversed in the change. Anatomy only as a clothed x-ray in a hoodie, waist up, with the Strategist's OK; never a chest-shape visual (CO-MINORS-01).
+
+A4.2 Timeline. First shower → Day 3 → Day 7 → Day 14 → Day 30 (use the days the script names). One change per marker, shown on the son's life: smell gone, energy back, showers without being asked, laughs at dinner, "best mom ever". Day cards come in the edit, never in the generation.
+
+A4.3 Story beat sheet (long lane):
+1. The son withdraws: locks his door, friends drop him, flinches at his reflection, won't get out of the car.
+2. The mum blames puberty, food, the dog or herself.
+3. An outsider tips her off: a nanny, a nurse, a doctor, a friend, a boy at school.
+4. She turns the bottle around and reads the back label.
+5. She switches (or finds he already did).
+6. The son comes back: smiling, back in the group chat, sitting in the front.
+7. The release line: "it was never him", "your boy was never broken".
+8. CTA: read the back of your son's bottle (stories), or the ending block (A5) in the confession format.
+Brand shown, not said: in the story lane the bottle is seen and the label read; the brand name is said once at most, at the end.
+
+A4.4 Product debate: accusation → the rival's excuse ("trade secret") → the social cost, shown as a picture → the label proof → what Manly leaves out → the rival loses with a joke → the verdict, the offer and the guarantee. Rival bottle blank (Part 3 item 2).
+
+A4.5 Offer skit (true premise only): reason for the deal → item-by-item value pops → scarcity → CTA.
+
+A4.6 Chorus (#12, #13): one speaker per line and per shot, with the problem word in every line. Order: strangers, siblings, Dad, then Mum's own guilt. One hand-over line, then the same voices reverse. The product appears once, in use. No line held over 8 s.
+
+
+A5. ENDING BLOCK (short lane and confession stories)
+In this order, about 8-12 s:
+1. Proof: "Over 100,000 parents switched" (only while the product master supports the number).
+2. Origin: made in Australia, "the Australian standard".
+3. Risk: 60-day money-back guarantee.
+4. Offer: the brief's offer (e.g. 61% off plus free gifts), with the real products on screen.
+5. Urgency: the brief's scarcity line, if true.
+6. CTA: "Tap below".
+Use the real packshot or the push-in still for the end card; never a Kling-rendered bottle (it invents labels).
+
+
+A6. PAYOFF
+The payoff is the son's life, not the product: sports, confidence, a laugh at dinner, a hug, back in the group. The product is how the mum got her son back. Every ad has at least one payoff shot after the switch. Replay the hook's place and framing with the problem fixed, and end on a face, not a prop. After the switch the story only moves forward.
+
+
+A7. LOOK, CAST AND CONSISTENCY
+A7.1 Looks that won: mixed realism with inside-body 3D (#1), Pixar (#3, #4, #9, #11-#14), realistic 3D (#5), claymation (#10, #15), 2D cartoon (#7), talking bottles (#6, #8). One look per ad, in every shot, product B-roll included; never mix looks inside a shot. Clay is smooth matte plasticine moving on twos (12 fps steps); strand hair or a puppet face is a fail. Teens read as 12-15.
+A7.2 Series cast: one locked mum and son per look, reused across ads. Face and hair never change inside an ad; one outfit per story state (the hoodie before, the white tee after; Part 2 item 7). Winners did this: the nanny's navy polo, the green-shirt boy, the green-cardigan mum, the hoodie son. Simple designs drift less.
+A7.3 References first: character sheets (front, 3/4, side, outfit; one sheet per story state), empty set plates and the packshots (front, back, cap closed, cap open), saved as references (Higgsfield Elements or Revana inputs) and listed in CONSISTENCY_LOCK.md, before any scene is generated. References are single views cropped from the sheet. One voice per character, tested on the hard names before any Seedance spend. One look-lock sentence in every prompt. The model, resolution and references stay frozen for the ad. Stills are made from the references; video runs from the approved still.
+A7.4 Frame-grid check: show every approved still for the ad as one grid before video credits are spent. Dialogue: one approved still per camera setup; each line starts from its setup still with the speaker's sheet and line.
+A7.5 Product on screen: the real packshot from usemanly.com (label colour checked against the thumbnail), label to camera, readable. Letter-check the still's label before animating: the video copies any invented text. A bottle that morphs usually started wrong in the still, so fix the still. Never prompt the bottle to tilt or turn.
+A7.6 Movie angles: vary the shot size and camera move from shot to shot (the reviewer asked for this on CR-003). Never three shots of the same size in a row.
+A7.7 Colour code: chemicals are blue, never purple; green is only for bacteria and odour; the problem side is cool blue-grey, the Manly side warm gold.
+A7.8 Talking objects: the face sits in the bottle's top third, between the cap and the wordmark; the label stays rigid and the cap is never the mouth; the plain bottle does every hold and pour; one distinct voice per object.
+A7.9 Shots that must read as real (only where realism is allowed, Part 3 item 6): iPhone 1x lens, handheld, the room's own light, no grade, real skin, real-time motion, prompted as observational footage nobody looks at ("someone filming" made people stare into the lens); 3-5% grain and about 105% scale in the edit. Reject warped hands, garbled text, drifting eyes, shifting backgrounds and stock smiles.
+
+
+A8. PACE (by lane)
+| Lane | Hard cuts a minute (re-measured 2026-11-27) | Average shot | Longest hold |
+| Short mechanism / timeline | 36-51 (long timelines 18-28) | 1.2-1.6 s | 3 s, except the hero product shot |
+| Long story, spoken | 9-12 | 5-6.5 s | while the line is spoken |
+| Song story | 15-28 (the nanny songs #3 and #14: 27-28) | 2.2-3.8 s | one sung line |
+| Debate / mascot | 9-11, with pop-up cards every 2-3 s | 5-6 s | |
+This replaces the old 50-56 bar for all AI ads (user, 2026-11-17; Part 2 item 4).
+
+
+A9. CAPTIONS (by lane)
+- Short lane: one or two punch words in uppercase (#4), or sentence captions with the keyword highlighted (#1, #12, #13).
+- Story and song lanes: full sentence captions, the words actually said or sung.
+- Day cards, numbers and offer values are edit graphics, never generated text.
+- Words verbatim to the audio (BETA 0.05's caption rules R-CAP-01 to R-CAP-05 apply; R-CAP-05 sets the look). Meta-sensitive lines stay spoken only (A11 item 7).
+- Captions and day cards never cover a face, a mouth, the product or the label.
+- Transcribe a long cut's last block on its own: Whisper drops tails.
+
+
+A10. DELIVERY
+- 9:16, 1080×1920. A 4:5 cut (1080×1350) when asked (Part 3 items 8 and 18): reframe, don't letterbox.
+- Safe zone: faces, the product and label, acting hands, captions and the offer inside y 285-1635 on every frame (BETA 0.05 framing.safe_y_px, so the 4:5 crop works). Compose faces and the product inside x 130-777, y 308-1152, clear of Meta's buttons and the caption band.
+- Hooks _H1 to _H5 plus _body, FULL / HOOKS / BODY folders, full Notion Concept Name (BETA 0.05 R-OUT-02; OPTIMUM PRIDE\AI videos\<MON> WORKS <YEAR>\<Batch + CR>\).
+- MP4 (H.264, R-OUT-04), never .mov; constant frame rate; AAC 44.1 kHz stereo.
+- -14 LUFS ±1 and true peak -1.5 dBTP or lower, measured on each exported file after the captions are burned in. 30 fps (24 fps end to end when the clips are Kling 24 fps; see Part D and Part 3 item 10).
+
+
+A11. QC GATE (before anything goes to Frame.io, and again on every re-export)
+Check every item and write the result in the job's QC note: what each check rests on (metadata, frames, Whisper or playback) and each fault rated high, medium or low. Never claim playback from sampled frames.
+0. Viewer's eye first (STANDARDS\viewer-eye\SKILL.md): watch the ad once at full speed and retell it shot by shot; at every cut test time, place, who and cause; watch it muted; write the reviewer's three likely first notes and check them.
+1. Hook: words at 0.0 s, "son/teen boy" in line one, pull in line one, two picture changes inside 3 s.
+2. Lane: length and pace inside the lane's range.
+3. Drift: face, hair, outfit and props match the lock in every shot; cut-to-cut continuity (hand, prop, mood) between neighbours. At every join (generations, inserts, each _Hn into the body) put A's last 2 s beside B's first 2 s: no beat twice, no skipped step; check the frames either side of every insert.
+4. Hands, limbs, fingers; no frozen first second on any clip. AI faults in every shot: distortion, sudden blur, objects appearing, merging or vanishing, background warp, motion with no cause, teeth, eyes, plastic skin, gibberish text, lens stares. The son reads 12-15; no flushed faces. Colours per A7.7.
+5. Product truth: the current 350 ml pack, judged by the wave label, not the colour; the label letter for letter at full size, push-ins included; true size; lid shut except to pour or smell; the print turns with the bottle; shown when named, never on a problem line. End card per A5 and Part 3 item 12.
+6. Captions match the audio word for word. Whisper of each spoken clip and of the mix matches the script. Mouths never late (raw Seedance leads its audio by 40-125 ms: delay the picture about 0.10 s); listeners' mouths shut; no line cut off (at least 0.5 s after the last word); each generated clip's own audio muted unless planned (Kling adds a score).
+7. Compliance: no competitor names or logos, teen clothed, no unsupported numbers or claims (Part 3 items 2-7), no fake premise. Meta-sensitive lines ("breast tissue", "softness", "grow tall") spoken only, never on screen; "no synthetic fragrance", never "fragrance-free"; never lemon myrtle or tea tree; rival bottles label-free in every frame, removed, not blurred; US: Mom and usemanly.com, AU: Mum and usemanly.com.au.
+8. Ending block present and in order (short lane and confession). The offer matches the live landing page on export day.
+9. Edges: no burn marks, no sideways clips, no leaking green screen.
+10. Audio: -14 LUFS ±1, true peak -1.5 dBTP or lower after caption burn-in, no clipping, music under the VO.
+11. Safe zone (A10): check the A7.4 grid, then the first, middle, last and biggest-move frames of each shot.
+On every re-export, run the whole gate again and mark each note FIXED (how) or NOT FIXED (why): fixes break other shots (Part E).
+
+
+A12. WEEKLY RESULTS LOOP
+Once a week (or when the user asks):
+1. Pull AI ad spend, ROAS and CPA from Parker (the Manly brand).
+2. Tag each live AI ad: lane, format, hook shape, angle, look, length, nearest winner.
+3. Add any new top-15 ad to Part C with its numbers (run tools\study_ads.py on its clip).
+4. Write what changed in Part 1 and any new pattern in Part A. Flag angles under the kill line (Part 3 item 9).
+
+
+A13. PLATFORM (the details behind GENERATOR at the top: the lead's team rule since 18 Nov 2026, chosen by the user for this file on 2026-11-27)
+1. Generate every AI image and video on Revana (revana.si): Kling 4.0 for video, Seedance 2.5 for lip-sync, Nano Banana or GPT Image for stills.
+2. Seedance 2.5 at 480p only and Kling 4.0 at 720p only, never 1080p. On Revana set audio on (it is off by default); its Kling always adds sound, so mute it in the edit.
+3. Upscale every clip to 1080p with Topaz on Higgsfield before the edit. A Topaz job costs about 5 credits minimum, so join short shots into 50-55 s chunks, upscale once and split them back. (The "never 720p or upscaled" footage gate is for real creator footage, not these clips.)
+4. Higgsfield is for the Topaz upscale only (tools\ai_rules_guard.py refuses anything else). Anything Revana can't do: ask the lead before using Higgsfield for it. A job already running there may finish and be used.
+5. Sume is the lead's backup: only with his OK.
+6. Revana, from the kit's notes: quotes are free and failed generations aren't charged; no negative prompt; Seedance 2.5 takes a first frame or references, not both.
+
+
+======================================================================
+PART B: PROTOCOLS
+======================================================================
+
+1. This file is the AI ad brain. Rule changes go in Parts A and B, each with a dated line in Part 1. Errors and learnings go in Part E (newest job at the bottom). Open questions go in Part 3.
+2. A new version number (0.02 ...) is made only when the user asks; otherwise edit 0.01 in place.
+3. It never overrides BETA 0.05 for real-clip jobs, and BETA 0.05 never overrides it for AI ads.
+4. Save changes on the PC during the day. The 5 pm daily sync takes them to GitHub and PHAT BOI. Sync by hand only when asked.
+5. Credits: quote after checking the balance (A13 says where), one gate per ad and the 3-clip pilot (A0 step 7), then generate without stopping unless the spend would pass the quote.
+6. Compliance in Part 3 stays at its DEFAULT until a person decides. Spend figures are evidence, not permission.
+7. Never post, upload or change a Notion status from this file's work without the user's go.
+
+
+======================================================================
+PART C: WINNER LIBRARY (TOP 15 AI ADS, PARKER 15 NOV 2026)
+======================================================================
+Ranked by lifetime Meta spend, which shows how far Meta scaled each ad; the most efficient are #7 and #9. Cut counts are automatic and approximate (re-measured 2026-11-27 with two rules, Part 2 item 8). Clips, frame grids, transcripts: AI ad study\2026-11-15 top 15 AI\ (index.csv, report.json).
+
+#1 3D estrogen. 50 s, 9:16, about 51 cuts/min.
+What: realistic-looking teen footage, inside-body 3D, a 3D mum. Keyword-highlight captions.
+Hook: "This is what happens when your son stops using big soaps' estrogenic chemicals for two weeks."
+Why it won: a time-framed promise to the mum at 0.0 s; the brand at 6 s ("after his first shower with Manly"); every claim shown inside the body; fast; ends on proof and offer.
+
+#2 AI doctor. 65 s, 9:16, about 47 cuts/min.
+What: a realistic AI man in a supermarket aisle, real competitor bottles and a Coles store front, shirtless teen shots (Part 3 items 2, 3, 6).
+Hook: "This is the worst thing you can give your boys, and if you remove it from your house, watch what happens."
+Why it won: authority plus a warning; sells the problem for 36 s before naming the brand; the "worst thing" angle also wins in UGC.
+
+#3 celebrity nanny. 4 min 32 s, 4:5, about 27 cuts/min.
+What: Pixar nanny telling a celebrity family's secret in first person.
+Hook: "I raised a celebrity family's two sons for four years."
+Why it won: insider secret plus celebrity curiosity holds 4 minutes; the brand only at the end. The same angle won as #14 and as a UGC ad.
+
+#4 stops big soaps (Pixar). 60 s, 4:5, about 39 cuts/min.
+What: the #1 script in Pixar, a green-shirt boy, one-word uppercase punch captions.
+Why it won: proof that the script carries across looks.
+
+#5 10 days. 54 s, 9:16, about 18 cuts/min (moving 3D shots).
+What: realistic 3D shirtless teen, Day 3 / 7 / 10 markers, a "-27%" study, inside-body shots (Part 3 items 3, 4, 5).
+Hook: "If a teenage boy switched to Manly for 10 days, here's what would happen ..."
+Why it won: brand in the hook (2 s), a hard time frame, a visible change per day.
+
+#6 bottle podcast. 86 s, 4:5, static set, about 9 cuts/min.
+What: the Manly bottle debates a talking Old Spice bottle on a podcast set; "3,000 chemicals", "34%" (Part 3 items 2, 4).
+Hook: "You're giving teenage boys boobs!"
+Why it won: conflict between two characters; the label read on screen; ends with the rival's joke.
+
+#7 14 days. 1 min 54 s, 9:16, about 28 cuts/min.
+What: 2D cartoon, bacteria characters dying, a mum hug, dinner, a blank grey rival bottle, "100,000 parents".
+Hook: "What comes out of a teenage boy's body after 14 days without his normal body wash?"
+Why it won: question plus time frame; Day markers; body-world characters; one of the two most efficient AI ads.
+
+#8 don't get scammed. 74 s, 9:16, about 11 cuts/min.
+What: the blue Manly bottle as a mascot; 61% off, a big bundle for a small price, sell-out urgency.
+Hook: "Don't get scammed by Manly, your son might actually grow past six foot." (Part 3 item 5)
+Why it won: reverse psychology turns an offer ad into a warning; brand at 1 s.
+
+#9 girl asks. 75 s, 9:16, about 36 cuts/min.
+What: Pixar son tells it; Day 1 / 7 / 14 / 30; a Kakadu plum character punching bacteria; mum sniffs him; a PS5 giveaway; "best mom ever".
+Hook: "Why is a girl at school asking me what body wash I use?"
+Why it won: the son's social win is the hook and the payoff; one of the two most efficient AI ads.
+
+#10 growing quiet. 2 min 5 s, 9:16, about 12 cuts/min.
+What: claymation song from the mum's side; the son withdraws, she reads the bottle, he comes back. Brand never sung.
+Hook: "She remembers when he'd run to her with stories from his day."
+Why it won: emotion first; "I see my boy return".
+
+#11 AI song friend group. 2 min 44 s, 9:16, about 15 cuts/min.
+What: Pixar song; the friend group drops the son; a nurse tells the mum; she throws out every bottle; "Old Spice", "Europe bans 1,300" (Part 3 items 2, 4).
+Hook: "My son's whole friend group kicked him out, and nobody told me why."
+Why it won: a social wound; ends "go read the back of that bottle".
+
+#12 stinky in the back. 2 min 41 s, 4:5, about 9 cuts/min.
+#13 do the windows. 2 min 41 s, 4:5, about 10 cuts/min.
+What: one Pixar family story (a sister and dad in the car), two different first lines. Word-highlight captions. A boy at school gives the son the body wash; the mum reads the back.
+Hooks: "Can I sit in the front today? Because it's stinky in the back." / "Mom, can you do the windows?"
+Why they won: a kid saying the embarrassing thing out loud; proof that one body takes several hooks.
+
+#14 billionaire nanny. 5 min 7 s, 9:16, about 28 cuts/min.
+What: Pixar nanny reveals a celebrity's secret brand; an Old Spice label; "sold out at the drugstore"; offer at about 4 min (Part 3 item 2).
+Hook: "I quit my job as a nanny to a billionaire celebrity ..."
+Why it scaled: the nanny angle again.
+
+#15 claymation two boys. 73 s, 9:16, about 45 cuts/min.
+What: clay "choose a path", Tyler vs Jace; a doctor; the label word "fragrance"; Kakadu plum.
+Hook: "Two boys, both 13, both just hit puberty."
+Weakest return of the 15: the comparison format scaled least. Use it as a hook shape, not a whole format, until a better one wins.
+
+PATTERNS ACROSS THE 15 (the reasons behind Part A)
+1. The script wins, not the look (#1 = #4; #12 = #13).
+2. The same angle wins in AI and UGC (nanny, 2-week switch, worst gift).
+3. Words at 0.0 s naming the son, with a pull.
+4. The mechanism made visible inside the body.
+5. A fixed proof-and-offer ending.
+6. The payoff is the son's life.
+7. Two lanes: short and fast (biggest spend) and long and slow (still scales).
+8. The product as a character for debates and offers.
+9. One locked cast per ad.
+10. Caption style follows the lane.
+11. 4:5 and 9:16 both scale.
+12. The best UGC (gift angle) returns more than the AI ads, so borrow its angles.
+
+
+======================================================================
+PART D: GENERATION LEARNINGS (FROM CR-023 AND CR-003)
+======================================================================
+A13 decides where to generate. Prices change: use the live quote, never a price table. These are what our own jobs and the lead's kit taught (the kit's lines are marked "kit").
+
+Models
+- Kling 4.0 image-to-video needs mode "image-to-video" with a start_image (the default text-to-video rejects media). It rejects kling_element_ids; the start still carries the references.
+- Pass only the start still (and an end still when the clip must land on a frame): extra image references play as keyframes and the clip morphs into the sheet. When references must drive a shot, use reference-to-video with no start still. (kit)
+- Kling 4.0 1080p returns 1080×1912 at 24 fps: scale to 1080×1920 and build at 24 fps end to end. Building 24 fps clips at 30 fps gives judder; slowdowns over about 1.15x stutter (use minterpolate for 1.06x and up, about 25 s of render per second).
+- Kling 3.0 often renders landscape-composed scenes (cafeteria tables, car windows) sideways. Check orientation on every clip.
+- Check every clip's first second for a frozen start and trim it.
+- When a two-beat action won't fit a short slot, cut two takes inside the slot instead of speeding one up.
+- Seedance 2.5 audio references must be 2-30 s; pad short lines with silence to the clip length (a short pad repeats the line). Seedance re-voices the line, so sync to the clip's own audio. Every audio reference must be audible (a silent one made Seedance invent its own voice and pace). At most 2 voices per request. Seedance stretches a line to fill the length, so use the shortest length the words fit, and prompt "only <name> moves their mouth". Multi-shot takes cut about 0.4 s late: re-cut them on the VO. (kit)
+- Speaking stills must be single shots (over-the-shoulder figures came out in the wrong outfit).
+- The filter blocks some short emotional teen and mum lines; neutral "family-friendly body wash ad" wording usually passes. Rewording is for false positives only: a block on a minor's body, undressing or violence is a stop, so change the shot (CO-MINORS-01), never reword it or move it to another platform. Save the job's status; after two failed tries, report it and keep working on the rest. A blocked job can return its input as a "result": trust only a completed job with a result URL. (kit)
+- GPT Image edits with image_references set to the old still keep the composition and fix one thing well. Element placeholders <<<id>>> work in GPT Image prompts.
+- Kling and GPT stills can carry burn marks at the edges: check the frame edges.
+
+Jobs (kit)
+- Log every submit in the shot list: model, seconds, resolution, the references in order, the job id, the credits and the verdict. Only rows with no status get generated.
+- After a timeout, look the job up before submitting again.
+- Pass 9:16 and the resolution on every call, and read the job's adjustments: the server quietly changes values it doesn't take.
+
+Kling (kit)
+- 3 s a shot, 5 s for a held beat. Motion-only prompts ("one continuous shot"); the still carries the look.
+- Fix order: trim, then video-edit, then regenerate changing one input at a time.
+
+Review learnings (the reviewer's taste)
+- Natural acting, never cartoonish. "Less exaggerated" means change the pose only: never change the approved face or style to get it.
+- Continuity: before regenerating a shot, check the next shot's hand, prop, face shape and mood. The reviewer watches cut-to-cut matching.
+- When a prop is flagged in one shot, fix it in every shot it appears in, the same round.
+- "Make it look like the X:XX frame": grab that exact frame and use it as the image reference.
+- "Not too zoomed in" means head to mid-thigh. GPT's "pull back" overshoots to full body, so crop the still to 9:16 at 1080 wide or more before animating.
+- Keep crowds and time of day the same across neighbouring shots.
+- Movie-style dynamic angles and backgrounds from the start.
+- Eating shots need open eyes and the bite on camera (eyes closed near food reads as sniffing).
+
+Product and screens
+- Product images from usemanly.com (Shopify /products.json; /pages/gwp-c-listicle for the kit box and gifts). Label every product reference by colour and check its thumbnail (a green Fresh Forest packshot once turned two stills green).
+- Phone screens: a chroma-green screen in the still, then a tracked, smoothed screen quad with a built UI on top (OPTIMUM PRIDE edit/phone/comp13.py). Never per-frame boxes.
+- End card text over a still first frame; a push-in clip grows the bottle into the text.
+
+Songs (Suno)
+- Whisper misses the first ~25 s of a song: time those lines with short base.en windows, align the rest to the lyric sheet, and caption what is actually sung.
+
+Credits
+- Higgsfield's pool (Topaz, A13) is shared and drains within hours (auto top-up +2,000 is spent by others fast). Check the balance right before the quote and generate right after the OK.
+
+
+======================================================================
+PART E: HISTORY (ERRORS AND LEARNINGS FROM AI JOBS)
+======================================================================
+Newest job at the bottom. Each entry: job, date, what went wrong or what was learned, the fix, and the rule it changed (if any).
+
+CR-023 (2026-11-10 to 12): first references-first AI job; 4:09 cut and 2:34 preview; ON HOLD for the user's choice. Learnings in Part D. Long runtime came from about 170 s of dialogue in the script: lane 2 needs the story to hold, not more words.
+CR-003 (2026-11-12 to 14): Suno song ad, Kling 4.0 on every shot, 14 review rounds, about 2,500 credits. Learnings in Part D. Most rounds were continuity and acting fixes that the A11 QC gate now checks before delivery.
+CR-003 Frame.io round 1 (2026-11-22): 22 reviewer comments, 41 new clips, about 650 credits (option A).
+- What the reviewer's taste taught:
+  - Hooks need two cuts inside 3 s, with the action already moving in frame 1.
+  - "Too long" on a song ad means split the shot inside its sung slot; the song is never cut.
+  - Never reuse a location twice in a row. Swap in a new set (a bus, a park).
+  - Acting must carry subtext: embarrassed but hiding it, a pity invite.
+  - The "after" state needs a visible wardrobe change (white tee, no hoodie).
+  - Bottles must be real-world size.
+  - "Turn our best B-roll into animation" works with Kling 4.0 video-edit (base video plus a character or packshot image reference), picking the B-roll from Z:\MANLY CONTENTS\_LIBRARY_INDEX.csv by good_ad_best_spend.
+- Rules held:
+  - A request for a shirtless teen was answered with a white tee and a towel.
+  - A request for showering was answered with hands and forearms only.
+- Caption errors can come from the lyric sheet: check what is actually sung (Whisper) before captioning.
+CR-003 peeak fix 2 (2026-11-27, no generation): the 44 open peeak notes were round 1's 22 Frame.io comments, imported twice. v2 had already fixed 19 of them.
+- Minors: CO-MINORS-01 (BETA 0.05, 2026-11-27) bans AI towel and shower scenes of a minor, so the two "Rules held" answers above are no longer allowed. S55 (his hands in the shower), S56 and S93a (towel round his neck) were swapped for rule-safe shots already made: the v1 mirror shots in his sleep tee, and Mom's S92 held with a slow push-in.
+- Build defect: round 1's in-place build rounded each slot end from the timecode. v1's real cut fell one frame later, so 15 inserts ended on one frame of the old shot (some flashed the old hoodie or towel shot). Fixed by holding the frame before. Rule: on an in-place build, find each cut in the old master by frame difference, and check the frames on both sides of every insert.
+- Wardrobe: round 1's white-tee list missed 5 shots of Caleb still in the hoodie after the switch (S59, S60, S69, S78, S94n). Check every shot of the hero against the new wardrobe on a whole-cut frame grid, not only the shot list.
+CR-003 peeak fix 3 (2026-11-27, 117.25 credits through the Higgsfield CLI): 8 new shots. S56, S59, S60, S69, S78, S93a and S94n now have the white tee; S55 is the bottle in the running shower, with nobody in it.
+- Outfit swaps: a GPT Image 2.6 edit of the exact current frame plus the outfit sheet ("change only his hoodie to ...; keep everything else") kept the face, the set, the other characters and the product labels. 6 of 6 were right the first time.
+- CLI: pass the still's job id as --start-image. Uploading a 5 MB PNG failed once with HTTP 520; no job was made and nothing was charged.
+- 4 of the 8 Kling 4.0 clips had a 1-frame freeze at the start, so start them at frame 1.
+- When a clip's expression runs the wrong way for the line (a smile that fades on "he smiles."), play it reversed if the camera move allows it.
+- Captions: map the old FULL frame by frame (render each candidate cue and compare). A mask-change check missed a cue whose only change was "No" to "no".
+CR-003 peeak fix 4 (2026-11-27, 45.5 credits): the user's 4 notes. S84 was restyled to the film's look, Mom's hand fixed (S88b), Mom now looks down at the bottle happy (S90b), and the end card was rebuilt from the user's real product photos.
+- A shot animated from real B-roll can drift from the film's look. A GPT Image edit of its frame, with a frame from the film as the style reference, brought it back.
+- End card from real product photos: GPT Image 2.6 with the photos as references kept every label word exact. The offer badges are a static overlay: frame 6016 minus the clean frame 6015 lifted them off, and they went back on unchanged.
+- One-frame holds from an earlier fix: a slot that ends at a hold must include it, or the old shot flashes for a frame (S90b, frame 5514).
+- The credit pool is shared and can drop fast from teammates' jobs. Check the balance before each batch, and report a round's spend from the transaction list, not from the change in balance.
+CR-003 peeak fix 5 (2026-11-27, 28.5 credits): the user's 3 notes, picked up automatically by the new notes watcher (OPTIMUM PRIDE\tools\ai_notes_watch.py; see OPTIMUM PRIDE\CLAUDE.md).
+- A hand that keeps going wrong in an i2v clip: pass the corrected still as both --start-image and --end-image, so the clip has to land back on it (S88b).
+- "A slight delay when changing the shots" on a line means the cut should land on the frame the word is sung (from the caption map), not on the banner pop. Move the shot change and re-lay badges and captions by song time.
+- When a new still changes a prop's look (the gift box), check every other shot with that prop before export. The end-card box went green while 3 shots still had the black box.
+CR-003 peeak fix 6 (2026-11-27, 0 credits): "just change the mom's hand size". In a static shot, a small size fix needs no new generation. Cut the hand out once (GrabCut), scale it about the point where it grips, and lay it over every frame.
+CR-003 peeak fix 7 and CapCut sync (2026-11-27, 0 credits):
+- "Keep the bottles until the next clip": re-cut from the same clip, using an in-point window where the hand is out of frame, retimed to fill the slot (0.9x). No generation needed.
+- In-place rounds change only the exports, so the job's CapCut project falls behind. When the user asks for it in CapCut, update v1 in place (no new version):
+  - relink VIDEO to the newest caption-free master
+  - set the clip to the master's full length
+  - apply any caption word fixes
+  - check the caption track frame by frame against FULL (OPTIMUM PRIDE job _work\capcut_v1\update_v1.py, cap_qc2.py)
+- Burned captions should use CapCut's frame timing, round(us x fps / 1e6). CR-003's burn used floor, so its captions switch 1 frame early at 66 cue changes.
+
+
+======================================================================
+PART F: TOOLS AND DATA
+======================================================================
+- tools\study_ads.py <video folder> <out folder>: measures each ad (length, size, fps, automatic hard-cut count and times, average shot, Whisper transcript with first word time, words per second, first 3 s) and writes a 24-frame grid per ad plus report.json. The cut counter (two rules since 2026-11-27, Part 2 item 8) still misses pop-up cards and other changes inside a shot, so check the frame grid.
