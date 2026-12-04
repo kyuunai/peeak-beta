@@ -2,6 +2,12 @@
 
 The version is in `VERSION`; the start screen and `/api/build` show it. Newest first. The 🍃 in peeak.'s bottom-left corner shows the short version (`changelog.json`: new, adjusted, fixed).
 
+## 1.0.25 (2026-12-04)
+
+- **First-run setup kept going back to its first page** (a fresh install on kyu's laptop, the same thing friends hit when they couldn't log in). Bringing peeak. forward during setup, by clicking its icon again (the natural way back after signing in to Claude in the browser), the tray's Open peeak. or the logo, redrew the welcome from its first page and threw away "Let Claude handle it" with whatever was already filled in. Now:
+  - The setup screen stays exactly where it was.
+  - If it has to be drawn again, what was already done (signed in, you found on Notion) shows as done instead of being asked again.
+
 ## 1.0.24 (2026-12-04)
 
 - **The friends' bug reports (2026-12-01, two PCs), all fixed:**

@@ -53,7 +53,12 @@ async function homeLoad() {
   const loggedIn = cur && lg && lg.id === cur.id;
   $("#home").classList.toggle("login", !loggedIn); $("#home").classList.toggle("menu", !!loggedIn);
   drawNotionTile();
-  if (HOME.wz.active || (!loggedIn && !cur && !HOME.ed.default)) { HOME.wz.active = true; return drawWelcome(); }   // a first run: the welcome
+  if (HOME.wz.active || (!loggedIn && !cur && !HOME.ed.default)) {   // a first run: the welcome
+    // already on screen (peeak. brought forward mid-setup: a second launch, tray ▸ Open peeak.): it stays where it is
+    // (fresh-install test, 2026-12-04: it went back to the first page and lost "Let Claude handle it")
+    if (HOME.wz.active && $("#hlogin .wz")) return;
+    HOME.wz.active = true; return HOME.wz.auto ? drawAuto() : drawWelcome();
+  }
   if (!loggedIn) return drawLogin();
   HOME.first = cur.name.split(" ")[0]; drawGreeting();
   loadSetup();   // the Setup tile says if this PC still needs something (a friend's first run)
@@ -227,6 +232,9 @@ function drawAuto() {
   const pick = async u => {
     const r = await api("/api/editor", { name: u.name, id: u.id, email: u.email || "" }).catch(x => ({ ok: false, error: x.message }));
     if (!r.ok) return toast(r.error || "Couldn't save you as the editor", 4000);
+    shown(u);
+  };
+  const shown = u => {
     W.data.picked = u; W.data.name = u.name;
     row("me", "✓", `${esc(u.name)}${u.email ? " · " + esc(u.email) : ""} <a href="#" class="hlink" id="arnot">not you?</a>`);
     $("#ar-me .row").style.display = "none"; $("#arfound").innerHTML = "";
@@ -254,6 +262,7 @@ function drawAuto() {
   };
   box.querySelector('[data-ar="back"]').onclick = () => { W.auto = false; W.step = 0; drawWelcome(); };
   $("#argo").onclick = wzFinish;
+  if (W.data.picked) shown(W.data.picked);   // drawn again: who you are was already found and saved
 }
 function drawLogin() {
   const cur = HOME.ed.editor, def = cur || HOME.ed.default;   // the saved editor first, else the default one

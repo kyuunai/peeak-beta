@@ -7,7 +7,7 @@
 ## The four steps (do them in order)
 
 1. **Install peeak.**
-   - Open [Releases → latest](../../releases/latest), download `peeak-1.0.24-beta-setup.exe` (or the newest one there) and run it. Windows may say "unknown publisher": More info ▸ Run anyway.
+   - Open [Releases → latest](../../releases/latest), download `peeak-1.0.25-beta-setup.exe` (or the newest one there) and run it. Windows may say "unknown publisher": More info ▸ Run anyway.
    - Tick **Get the programs the tools need** (Python 3.12, FFmpeg, GitHub CLI) and **Install Claude Code**.
    - Install **CapCut** yourself.
 2. **Connect Claude: type `set up peeak`.**
