@@ -225,9 +225,25 @@ def _call(name, arguments):
     raise RuntimeError("Notion's MCP server kept refusing peeak.'s sign-in")
 
 
+PAGE_SIZES = (100, 25, 10)                           # rows asked for per page, largest first
+_PAGE = globals().get("_PAGE") or {}                 # view -> the page size Notion last took for it
+
+
 def query_view(view_url, cursor=None):
-    """A saved board view, one page of up to 100 rows: the same input peeak. gave the Claude connector."""
-    data = {"mode": "view", "view_url": view_url, "page_size": 100}
-    if cursor:
-        data["start_cursor"] = cursor
-    return call(TOOL, {"data": data})
+    """A saved board view, one page of up to 100 rows: the same input peeak. gave the Claude connector. Notion refuses a page
+    whose rows mention over 1000 people and pages (2026-12-04, 1.0.25: Content Pipeline ▸ Editing at 100 rows, fine at 25),
+    so that page is asked for again with 25, then 10 rows; the view keeps the size that worked, and next_cursor goes on from there.
+    shortcut: a view keeps its smaller pages until peeak. restarts, even after its rows thin out."""
+    sizes = PAGE_SIZES[PAGE_SIZES.index(_PAGE.get(view_url, PAGE_SIZES[0])):]
+    for size in sizes:
+        data = {"mode": "view", "view_url": view_url, "page_size": size}
+        if cursor:
+            data["start_cursor"] = cursor
+        try:
+            out = call(TOOL, {"data": data})
+        except RuntimeError as e:
+            if "mention targets" not in str(e) or size == sizes[-1]:
+                raise
+            continue
+        _PAGE[view_url] = size
+        return out

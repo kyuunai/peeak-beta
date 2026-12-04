@@ -8,7 +8,7 @@ usage (python -I -X utf8 tools\notion_views.py ...):
   --save "<json list>"    [{"board": "Content Pipeline", "view": "Editing", "url": "view://<uuid>"}, ...]; every url must be a
                           view:// link; every other key in manly-config.json stays as it is
 """
-import json, os, re, sys
+import json, os, re, sys, time
 
 CFG = os.path.join(os.path.expanduser("~"), ".claude", "manly-config.json")
 ENGINE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "PEEAK", "peeak_engine.py")
@@ -48,7 +48,14 @@ def save(views, cfg=CFG):
     tmp = cfg + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, cfg)
+    for i in range(40):                    # peeak. reading the file blocks the swap on Windows (2026-12-04): try for 2 s
+        try:
+            os.replace(tmp, cfg)
+            break
+        except PermissionError:
+            if i == 39:
+                raise
+            time.sleep(0.05)
     return len(out)
 
 

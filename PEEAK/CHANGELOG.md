@@ -2,6 +2,13 @@
 
 The version is in `VERSION`; the start screen and `/api/build` show it. Newest first. The 🍃 in peeak.'s bottom-left corner shows the short version (`changelog.json`: new, adjusted, fixed).
 
+## 1.0.26 (2026-12-04)
+
+- **One Notion view left the job list empty** (kyu's PC on 1.0.25: Notion refused Content Pipeline ▸ Editing at 100 rows a page, "more than 1000 distinct mention targets", so no jobs came in at all and the top bar showed Notion ✗). Now:
+  - A page Notion refuses for too many mentions is asked for again with 25, then 10 rows. That view keeps the smaller pages, and its next pages follow as usual.
+  - A view Notion still refuses no longer stops the others: their jobs come in, the refused view's jobs stay as they were last read (so a revision round in it isn't dropped), and Notion ✗ in the top bar names the view and Notion's reason.
+  - `tools\notion_views.py --save` (what "set up peeak" saves the views with) tries again for 2 seconds when peeak. has the settings file open, instead of failing with PermissionError.
+
 ## 1.0.25 (2026-12-04)
 
 - **First-run setup kept going back to its first page** (a fresh install on kyu's laptop, the same thing friends hit when they couldn't log in). Bringing peeak. forward during setup, by clicking its icon again (the natural way back after signing in to Claude in the browser), the tray's Open peeak. or the logo, redrew the welcome from its first page and threw away "Let Claude handle it" with whatever was already filled in. Now:

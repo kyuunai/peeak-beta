@@ -2675,7 +2675,9 @@ def _worker_read(pj):
     # fetches exactly the queries peeak. lists (the query tool alone: it can never write to Notion, never use rows/SQL);
     # peeak. reads every raw answer (inline, or the file a big answer is saved to), keeps the editor's rows, and asks for
     # the next pages itself (a big answer's next_cursor is in its saved file, which the model doesn't open).
-    board_of = {u: b for b, v, u in job_views()}
+    views = job_views()
+    board_of = {u: b for b, v, u in views}
+    name_of = {u: f"{b} ▸ {v}" for b, v, u in views}
     if not board_of:
         raise NotionRefused(NO_VIEWS)
     todo = [(u, None) for u in board_of]
@@ -2686,11 +2688,24 @@ def _worker_read(pj):
         calls, answers = {}, []
         if direct:                         # Notion's MCP server straight, signed in as the editor: no Claude run (2026-11-26)
             t0 = time.time()
+
+            def ask(uc):                   # a view's error is that view's answer: one refused view can't stop the others
+                try:
+                    return direct.query_view(*uc)
+                except Exception as e:
+                    return e
             try:
                 from concurrent.futures import ThreadPoolExecutor
                 with ThreadPoolExecutor(max_workers=4) as ex:   # the views side by side: a read takes its slowest view, not their sum
-                    texts = list(ex.map(lambda uc: direct.query_view(*uc), todo))
+                    texts = list(ex.map(ask, todo))
+                for t in texts:            # a sign-in that ended stops the direct read: Claude reads instead (below)
+                    if isinstance(t, getattr(direct, "NotConnected", ())):
+                        raise t
                 for i, ((u, c), txt) in enumerate(zip(todo, texts)):
+                    if isinstance(txt, Exception):
+                        _RT["notion_direct_error"] = f"{now()} {txt}"[:1000]
+                        refused[u] = str(txt)[:600]
+                        continue
                     calls[f"d{rounds}.{i}"] = (u, c)
                     answers.append((f"d{rounds}.{i}", txt))
                 secs += time.time() - t0
@@ -2739,14 +2754,18 @@ def _worker_read(pj):
                     continue
                 seen.add(u)
                 rows.append((board_of[view], row))
-        if refused:                        # Notion refused a view: asking again won't change its answer
-            v, why = next(iter(refused.items()))
-            raise NotionRefused(f"Notion refused the {board_of[v]} view ({v}): {why}")
         if not got:                        # a whole round with no answer at all: stop, the back-off decides when to try again
             break
-        todo += [q for q in asked if q not in got and q[0] not in done_views]      # asked but not answered: once more
+        # asked but not answered: once more; never a refused view (asking again won't change Notion's answer)
+        todo += [q for q in asked if q not in got and q[0] not in done_views and q[0] not in refused]
         todo = list(dict.fromkeys(todo))
-    return _jobs_from(pj, ed, board_of, done_views, rows, secs, cost, rounds, r, "notion-mcp" if direct else "peeak-worker")
+    # a refused view no longer sinks the read (2026-12-04, 1.0.25: one view Notion refused left no jobs at all): the other
+    # views count, and the refused one's jobs stay as last read. Nothing else came back: the read stops, as before.
+    note = "; ".join(f"{name_of[v]} ({v}) refused, its jobs stay as last read: {why}" for v, why in refused.items())
+    if refused and (len(refused) == len(board_of) or not rows):
+        raise NotionRefused(note)
+    _RT["notion_refused"] = note or None
+    return _jobs_from(pj, ed, board_of, done_views, rows, secs, cost, rounds, r, "notion-mcp" if direct else "peeak-worker", refused)
 
 
 HEALTH = os.path.join(APPDATA, "health.json")       # each check's last good read and last failure, kept on disk
@@ -2816,12 +2835,13 @@ def _claude_round(todo, calls, answers, rounds):
                         extra=["--disallowedTools", "Bash,PowerShell,Agent,Task,Write,Edit,NotebookEdit,WebFetch,WebSearch,Read,Grep,Glob"])
 
 
-def _jobs_from(pj, ed, board_of, done_views, rows, secs, cost, rounds, r, via):
-    """The read's rows -> PEEAK\\jobs.json (the Jobs tab's shape), keeping the finished jobs the views don't hold."""
-    missing = [v for v in board_of if v not in done_views]
+def _jobs_from(pj, ed, board_of, done_views, rows, secs, cost, rounds, r, via, refused=()):
+    """The read's rows -> PEEAK\\jobs.json (the Jobs tab's shape), keeping the finished jobs the views don't hold. With a view
+    Notion refused, every job of the last list the other views don't hold stays too: a job off the list loses its revision round."""
+    missing = [v for v in board_of if v not in done_views and v not in refused]
     jsave(os.path.join(APPDATA, "notion_read_last.json"), {"at": now(), "secs": round(secs, 1), "cost": round(cost, 4), "rounds": rounds,
                                                            "views_complete": sorted(done_views), "missing": missing, "rows": len(rows),
-                                                           "via": via})
+                                                           "refused": sorted(refused), "via": via})
     if missing:            # an incomplete read never replaces a good list: try again next time
         raise RuntimeError(f"{len(missing)} of {len(board_of)} job views didn't come back complete; keeping the last list")
     if not rows:
@@ -2847,7 +2867,7 @@ def _jobs_from(pj, ed, board_of, done_views, rows, secs, cost, rounds, r, via):
     # views' date filters) stay as the last list had them; a job the views do hold comes from Notion fresh
     pid = lambda j: re.sub(r"[^0-9a-f]", "", (j.get("id") or j.get("url") or "").lower())[-32:]
     have = {pid(j) for j in jobs}
-    prev = (jload(os.path.join(HERE, "jobs.json"), {}) or {}).get("jobs") or []
+    prev = last = (jload(os.path.join(HERE, "jobs.json"), {}) or {}).get("jobs") or []
     if not any(j.get("kind") in ("upload", "uploaded") for j in prev):
         prev = pj.jobs_claude()[0]          # the new-job watch's list still knows the finished ones
     for j in prev:
@@ -2856,6 +2876,9 @@ def _jobs_from(pj, ed, board_of, done_views, rows, secs, cost, rounds, r, via):
             if j["kind"] == "uploaded" and not j.get("stage"):
                 j["stage"] = "Uploaded"     # the Jobs tab re-reads the tab from Stage/Status: keep it under Uploaded
             jobs.append(j)
+    if refused:                             # what the other views hold comes fresh; the rest stays as the last list had it
+        held = {p["id"] for p in arr} | {pid(j) for j in jobs}
+        jobs += [j for j in last if pid(j) not in held]
     jobs = pj.dedupe(jobs)                  # the kept rows came from two older lists: one row per job
     jobs.sort(key=lambda j: (j["kind"] != "new", j.get("created") or ""))
     _RT["via"] = via
@@ -2878,7 +2901,10 @@ def _worker_sync(pj):
         revisions_update(js)
         prune_posted(js)
         _RT.update(sync_error=None, synced_at=now(), changes=changes[-20:], notion_fails=0, notion_retry_at=0)
-        _health("notion", True, f"{len(js)} jobs via {_RT.get('via')}")
+        if _RT.get("notion_refused"):      # the other views are in: the refused one stays named until it reads again
+            _health("notion", False, f"{len(js)} jobs read; {_RT['notion_refused']}")
+        else:
+            _health("notion", True, f"{len(js)} jobs via {_RT.get('via')}")
     except Exception as e:
         # failures back off: 1, 5, 15, then 60 min between tries (friends' bug reports, 2026-12-01: 1,955 failed reads in
         # 3 days, every 20 s); Refresh in peeak. still reads at once
