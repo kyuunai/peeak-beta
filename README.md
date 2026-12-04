@@ -7,7 +7,7 @@
 ## The four steps (do them in order)
 
 1. **Install peeak.**
-   - Open [Releases → latest](../../releases/latest), download `peeak-1.0.23-beta-setup.exe` (or the newest one there) and run it. Windows may say "unknown publisher": More info ▸ Run anyway.
+   - Open [Releases → latest](../../releases/latest), download `peeak-1.0.24-beta-setup.exe` (or the newest one there) and run it. Windows may say "unknown publisher": More info ▸ Run anyway.
    - Tick **Get the programs the tools need** (Python 3.12, FFmpeg, GitHub CLI) and **Install Claude Code**.
    - Install **CapCut** yourself.
 2. **Connect Claude: type `set up peeak`.**
@@ -140,8 +140,8 @@ Taken out: links to private boards and review pages, account and page IDs, email
 - Paths: the scripts expect jobs under `Desktop/MANLY WORKS`, and the CapCut writer under `~/.claude/skills/manly-ad-standards/scripts`. Where a path shows `<user>`, put your own user folder. Folder settings are read from `~/.claude/manly-config.json` (`work_dir`, `library_dir`, `library_drive_label`, `capcut_drafts_dir`).
 - New clip jobs use `tools/render_job.py` with a `job.json` in the job folder (see the note at the top of that script).
 
-## peeak. beta: the installer (BETA 0.05 kit + peeak. 1.0.23)
-**Easiest way in:** open **[Releases → latest](../../releases/latest)** and download `peeak-1.0.23-beta-setup.exe`, then run it.
+## peeak. beta: the installer (BETA 0.05 kit + peeak. 1.0.24)
+**Easiest way in:** open **[Releases → latest](../../releases/latest)** and download `peeak-1.0.24-beta-setup.exe`, then run it.
 - It installs this whole kit (the brain, the AI ad brain, the tools, the studio agents, the skills and peeak.) into a folder
   you choose, `Desktop\BETA-01` by default, with a Start Menu entry, an optional desktop shortcut and an uninstaller
   (Windows Settings ▸ Apps). It needs no admin rights. Windows may warn about an unknown publisher: More info ▸ Run anyway.

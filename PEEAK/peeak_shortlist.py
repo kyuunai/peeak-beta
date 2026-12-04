@@ -15,7 +15,7 @@ upload first, then the media folders; or the other way round). A Pics.io row's f
 (ffmpeg over HTTP, nothing downloaded); it shows its upload date and name, and carries the "get" command that fetches it
 into the job (tools\picsio_get.py, recorded for R-BROLL-03).
 """
-import glob, json, os, re, subprocess, sys, time
+import json, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,8 +38,8 @@ def job_dir(code):
     code = str(code or "").upper().strip()
     if not re.match(r"^(CR|C)-\d+$", code):
         return None
-    hits = [d for d in glob.glob(os.path.join(glob.escape(WORK), "*_" + code)) if os.path.isdir(d)]
-    return sorted(hits, key=os.path.getmtime)[-1] if hits else None
+    hits = [d for d in _paths.job_dirs(code) if os.path.isdir(d)]      # month folders too (friends' bug report, 2026-12-01)
+    return hits[0] if hits else None
 
 
 def _lib_path(p):

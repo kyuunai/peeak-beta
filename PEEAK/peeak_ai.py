@@ -4,7 +4,9 @@ Lead Editor: Seedance 2.5 at 480p only, then the Topaz upscale on Higgsfield, wh
 GENERATOR paragraph and A13 hold the details, tools\ai_rules_guard.py (a PreToolUse hook) refuses anything else.
 
 AI work follows OPTIMUM PRIDE's own process (Desktop\OPTIMUM PRIDE\CLAUDE.md "AI job order", AI BETA 0.01 first) in a
-headless Claude run started in that folder, never BETA 0.05. peeak. adds one thing in front: a FREE quote, so nothing is
+headless Claude run started in that folder, never BETA 0.05. On a PC without OPTIMUM PRIDE (a friend's kit) the runs start
+in the kit folder, which holds the AI ad brain, and save in its AI videos folder (AI_HOME, AI_VIDEOS).
+peeak. adds one thing in front: a FREE quote, so nothing is
 spent before the user says yes. Every step is the user's click; nothing here starts by itself (never overnight, never while
 peeak. is paused), and only one AI job runs at a time (the credits are a race with the rest of the team).
 
@@ -16,13 +18,15 @@ The quote run may only read (the brief, the kit, AI BETA), look at the balances 
 Higgsfield CLI's cost command: every tool that generates, uploads or edits is denied, so a wrong turn costs nothing. The paid runs carry the user's cap and must
 stop before passing it. State: %APPDATA%\peeak\ai_jobs.json (one writer: this module).
 """
-import json, os, re, threading, time
+import glob, json, os, re, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APPDATA = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "peeak")
 STATE = os.path.join(APPDATA, "ai_jobs.json")
 OPTIMUM = os.path.join(os.path.expanduser("~"), "Desktop", "OPTIMUM PRIDE")
-AI_VIDEOS = os.path.join(OPTIMUM, "AI videos")
+# friends' bug report, 2026-12-01: without OPTIMUM PRIDE every AI run failed to start (WinError 267, "Couldn't start Claude")
+AI_HOME = OPTIMUM if os.path.isdir(OPTIMUM) else os.path.dirname(HERE)
+AI_VIDEOS = os.path.join(AI_HOME, "AI videos")
 _LOCK = globals().get("_LOCK") or threading.RLock()
 _RUN = globals().get("_RUN") or {}               # survives the in-place reload (_fresh): the AI jobs running now
 _RUN.setdefault("keys", set())
@@ -46,7 +50,8 @@ TOPAZ_RUN = ("Bash(higgsfield upload:*)", "Bash(higgsfield generate create topaz
              "Bash(higgsfield generate create topaz_hyperion_2_5:*)", "Bash(higgsfield generate wait:*)",
              "Bash(higgsfield generate get:*)", "Bash(higgsfield generate list:*)") + TOPAZ_COST
 SPEND_ONLY_SERVERS = ("mcp__claude_ai_Sume", "mcp__claude_ai_ElevenLabs_2")   # other paid connectors: never in an AI job run
-DRIVE_READ = ("mcp__claude_ai_Google_Drive__read_file_content", "mcp__claude_ai_Google_Drive__get_file_metadata")   # a script in a Doc
+DRIVE_READ = ("mcp__claude_ai_Google_Drive__read_file_content", "mcp__claude_ai_Google_Drive__get_file_metadata",   # a script in a Doc
+              "mcp__claude_ai_Google_Drive__search_files")   # one embedded on the Notion page with no link (CR-011, 2026-11-28): found by name
 
 QUOTE_PROMPT = """You are pricing an AI ad for peeak. before anything is generated (no chat; the user approves in peeak.).
 Job: {code} · Notion Concept Name: {title}
@@ -153,9 +158,34 @@ def _set(key, **kw):
 
 
 def view():
-    """Every AI job peeak. knows about, newest first, for Control and the job rows."""
-    jobs = [dict(v, key=k) for k, v in (state().get("jobs") or {}).items()]
+    """Every AI job peeak. knows about, newest first, for Control and the job rows. in_tab: the Claude tab making or finishing
+    it now (its claim, or Start in its own tab), while peeak. isn't running it."""
+    jobs = []
+    for k, v in (state().get("jobs") or {}).items():
+        j = dict(v, key=k)
+        if j.get("state") not in ("done", "quoting", "refs", "generating"):
+            j["in_tab"] = _tab_holder(j.get("code") or k)
+        jobs.append(j)
     return sorted(jobs, key=lambda j: j.get("updated") or "", reverse=True)
+
+
+def finished(key):
+    """The job's own Claude tab finished it (CR-108, 2026-11-28: the user chose to finish it there): its FULL\\*_H<n>.mp4 videos
+    become the job's result, so peeak. shows it done. The tab calls POST /api/ai/finished after its export. Never while peeak.
+    runs the job itself."""
+    with _LOCK:
+        j = state().get("jobs", {}).get(key)
+        if not j:
+            return {"ok": False, "error": "no such AI job"}
+        if key in _running() or (j.get("state") in ("refs", "generating") and _alive(j)):
+            return {"ok": False, "error": "peeak. is running this job itself: it finishes it"}
+        f = folder_of(key)
+        files = sorted(glob.glob(os.path.join(f, "FULL", "*_H*.mp4"))) if f else []
+        if not files:
+            return {"ok": False, "error": "no videos in its FULL folder yet (<Concept Name>_H1.mp4 ...)"}
+        _set(key, state="done", files=files, finished_in="tab", step="Done in its own Claude tab: the videos are in its FULL folder",
+             updated=now(), ended=now())
+        return {"ok": True, "files": files}
 
 
 def _result(txt):
@@ -195,10 +225,18 @@ def tools_for_quote(gen, hf=HIGGSFIELD):
     return allowed, denied
 
 
+def _job_dirs():
+    """The AI videos folder as Claude's tools resolve it. On this PC it is a junction to another drive (OPTIMUM PRIDE\\AI videos
+    -> D:\\LAPTOP STORAGE\\AI videos, 2026-11-28), outside the run's folder, so writes there were refused (CR-050's quote couldn't
+    save PEEAK_QUOTE.md): every AI run gets that folder too. Last in the flags: --add-dir takes the words after it."""
+    real = os.path.realpath(AI_VIDEOS)
+    return ["--add-dir", real] if os.path.isdir(real) else []
+
+
 def quote_args(gen, hf=HIGGSFIELD):
     """The quote run's flags: only the allowed tools, everything else refused without asking (dontAsk), spending denied."""
     allowed, denied = tools_for_quote(gen, hf)
-    return allowed, ["--permission-mode", "dontAsk", "--disallowedTools", ",".join(denied)]
+    return allowed, ["--permission-mode", "dontAsk", "--disallowedTools", ",".join(denied)] + _job_dirs()
 
 
 # Never in a paid run either (deny beats allow): buying credits charges the card saved at Revana, and a Nemesis restage isn't
@@ -212,7 +250,27 @@ def paid_args(gen):
     tools\\ai_rules_guard.py refuses Seedance above 480p and any other Higgsfield generation. Buying credits, Nemesis and the
     other paid connectors are denied (their spend isn't under the cap)."""
     denied = [f"{gen}__{t}" for t in PAID_DENY] + list(SPEND_ONLY_SERVERS)
-    return ["--permission-mode", "auto", "--allowedTools", ",".join((gen,) + TOPAZ_RUN), "--disallowedTools", ",".join(denied)]
+    return ["--permission-mode", "auto", "--allowedTools", ",".join((gen,) + TOPAZ_RUN), "--disallowedTools", ",".join(denied)] + _job_dirs()
+
+
+def _folder_problem():
+    """Why the AI runs can't use their folders, or None: Claude starts in AI_HOME, so a missing one is named here instead of
+    failing as "Couldn't start Claude". Without OPTIMUM PRIDE the kit's own AI videos folder is made when missing."""
+    if not os.path.isdir(AI_HOME):
+        return f"the folder AI runs start in isn't on this PC: {AI_HOME}"
+    if AI_HOME != OPTIMUM and not os.path.isdir(AI_VIDEOS):
+        try:
+            os.makedirs(AI_VIDEOS)
+        except OSError as e:
+            return f"the AI videos folder can't be made: {AI_VIDEOS} ({e.strerror or e.__class__.__name__})"
+    return None
+
+
+def _here(prompt):
+    """The prompts name the author's folders; on a PC without OPTIMUM PRIDE they point at this kit and its AI videos folder."""
+    if AI_HOME == OPTIMUM:
+        return prompt
+    return prompt.replace("Desktop\\BETA-01\\", os.path.dirname(HERE) + "\\").replace("OPTIMUM PRIDE\\AI videos", AI_VIDEOS)
 
 
 def _guard(settings):
@@ -221,6 +279,9 @@ def _guard(settings):
         return "peeak. is paused: resume it first (Setup ▸ The engine ▸ Pause)"
     if not settings.get("ai_jobs"):
         return "AI jobs in peeak. are off (Setup ▸ The engine ▸ AI jobs)"
+    why = _folder_problem()
+    if why:
+        return why
     # how many at once: Setup ▸ AI jobs (user 2026-11-27: "set the default to 1 job and can be changed from 1 to 10")
     lim = max(1, min(10, int(settings.get("ai_max_jobs") or 1)))
     busy = _running() | {j.get("code") for j in (state().get("jobs") or {}).values()
@@ -291,23 +352,29 @@ def release_stale():
 TAB_CLAIM_H = 12                   # a tab's claim counts this long after it was made or renewed (job_tab.py claim, again on resuming)
 
 
-def _tab_busy(code):
-    """Why the job's own Claude tab holds it now, or None: a tab that claimed it for paid work by hand (tools\\job_tab.py claim),
-    or one running it from Start in its own tab (start_ai_job, tab_state "running", seen in the last 48 h as job_tab.py counts)."""
+def _tab_holder(code):
+    """The Claude tab holding the job now, or None: a tab that claimed it for paid work by hand (tools\\job_tab.py claim,
+    renewed within TAB_CLAIM_H), or one running it from Start in its own tab (start_ai_job, tab_state "running", seen in the
+    last 48 h as job_tab.py counts)."""
     import peeak_engine as E
     import peeak_jobs as J
     p = os.path.join(E.CLAIMS, f"{code}.json")
     c = _jload(p, {}) if os.path.isfile(p) else {}
     if c.get("owner") == "tab" and time.time() - os.path.getmtime(p) < TAB_CLAIM_H * 3600:
-        return f"{code} is being made in {c.get('by') or 'its own Claude tab'}: finish or stop it there first, so nothing is made twice"
+        return c.get("by") or "its own Claude tab"
     cut = time.time() - 48 * 3600
     for r in J.requests(80):
         f = os.path.join(J.REQ_DIR, r.get("file") or "")
         if (r.get("kind") == "start_ai_job" and (r.get("job") or {}).get("code") == code and r.get("tab_state") == "running"
                 and os.path.isfile(f) and os.path.getmtime(f) >= cut):
-            return (f"{code} is being made in its own Claude tab ({(r.get('tab') or {}).get('name') or code}): finish or stop it "
-                    "there first, so nothing is made twice")
+            return f"its own Claude tab ({(r.get('tab') or {}).get('name') or code})"
     return None
+
+
+def _tab_busy(code):
+    """Why the job's own Claude tab holds it now, or None."""
+    who = _tab_holder(code)
+    return f"{code} is being made in {who}: finish or stop it there first, so nothing is made twice" if who else None
 
 
 def quote(job, settings, worker=None):
@@ -333,7 +400,7 @@ def _quote(job, settings, worker):
 
     def run():
         W = worker or __import__("peeak_worker")
-        res = W.run(QUOTE_PROMPT.format(code=code, title=job.get("title"), url=job.get("url")), what="ai-quote", job=code, cwd=OPTIMUM,
+        res = W.run(_here(QUOTE_PROMPT.format(code=code, title=job.get("title"), url=job.get("url"))), what="ai-quote", job=code, cwd=AI_HOME,
                     tools=allowed, extra=extra, timeout=1800)
         out = _result(res.get("text") or "")
         if out and out.get("ok") and _num(out.get("credits")):      # priced: open points ride along (the user's Approve says yes to them)
@@ -391,9 +458,9 @@ def _approve(key, cap, settings, worker):
         pts = q.get("open_points")
         points = (f"The user approved it as quoted, its open points included (each one as the plan proposes): {pts}" if pts
                   else "The user approved it as quoted.")
-        res = W.run(REFS_PROMPT.format(code=j.get("code"), title=j.get("title"), url=j.get("url"), plan_file=q.get("plan_file"), cap=room,
-                                       points=points),
-                    what="ai-refs", job=j.get("code"), cwd=OPTIMUM, timeout=PAID_TIMEOUT["refs"], extra=paid_args(settings.get("ai_gen_prefix") or REVANA))
+        res = W.run(_here(REFS_PROMPT.format(code=j.get("code"), title=j.get("title"), url=j.get("url"), plan_file=q.get("plan_file"), cap=room,
+                                             points=points)),
+                    what="ai-refs", job=j.get("code"), cwd=AI_HOME, timeout=PAID_TIMEOUT["refs"], extra=paid_args(settings.get("ai_gen_prefix") or REVANA))
         out = _result(res.get("text") or "") or {}
         ran = _num(out.get("spent"))
         spent = round(prior + (room if ran is None else ran), 2)   # no amount reported (killed, timed out): count all it could spend
@@ -432,9 +499,9 @@ def _go_on(key, settings, worker):
 
     def run():
         W = worker or __import__("peeak_worker")
-        res = W.run(BUILD_PROMPT.format(code=j.get("code"), title=j.get("title"), url=j.get("url"), folder=j.get("folder"), cap=cap,
-                                        spent=spent, left=left, topaz=_num((j.get("quote") or {}).get("topaz_credits")) or 0),
-                    what="ai-video", job=j.get("code"), cwd=OPTIMUM, timeout=PAID_TIMEOUT["generating"], extra=paid_args(settings.get("ai_gen_prefix") or REVANA))
+        res = W.run(_here(BUILD_PROMPT.format(code=j.get("code"), title=j.get("title"), url=j.get("url"), folder=j.get("folder"), cap=cap,
+                                              spent=spent, left=left, topaz=_num((j.get("quote") or {}).get("topaz_credits")) or 0)),
+                    what="ai-video", job=j.get("code"), cwd=AI_HOME, timeout=PAID_TIMEOUT["generating"], extra=paid_args(settings.get("ai_gen_prefix") or REVANA))
         out = _result(res.get("text") or "") or {}
         ran = _num(out.get("spent"))
         total = round(spent + (left if ran is None else ran), 2)   # no amount reported: count what was left as spent
@@ -462,7 +529,7 @@ def decline(key):
 
 
 def folder_of(key):
-    """The job's folder in OPTIMUM PRIDE\\AI videos (only there), for Open folder."""
+    """The job's folder in AI_VIDEOS (OPTIMUM PRIDE\\AI videos; only there), for Open folder."""
     j = state().get("jobs", {}).get(key) or {}
     f = j.get("folder") or (j.get("quote") or {}).get("folder")
     if not f:

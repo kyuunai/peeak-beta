@@ -3,6 +3,7 @@
     "deny": [
       "Edit(PEEAK/*.py)",
       "Edit(PEEAK/*.pyw)",
+      "Edit(PEEAK/*.js)",
       "Edit(PEEAK/*.json)",
       "Edit(PEEAK/*.md)",
       "Edit(PEEAK/VERSION)",

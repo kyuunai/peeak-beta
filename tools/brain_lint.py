@@ -19,9 +19,9 @@ WARN
 """
 import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from brain_settings import read_block, DEFAULT_BRAIN
+from brain_settings import read_block, brain_path
 
-path = sys.argv[1] if len(sys.argv) > 1 else (os.environ.get("MANLY_BRAIN") or DEFAULT_BRAIN)
+path = sys.argv[1] if len(sys.argv) > 1 else brain_path()          # MANLY_BRAIN, else this kit's brain (friends' bug report)
 text = open(path, encoding="utf-8").read()
 lines = text.split("\n")
 fails, warns = [], []

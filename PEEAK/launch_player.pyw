@@ -63,16 +63,18 @@ def start_server():
 
 APP = os.path.join(HERE, "peeak_app.py")
 APP_EXE = os.path.join(HERE, ".venv", "Scripts", "pythonw.exe")
+PEEAK_EXE = os.path.join(HERE, "app", "peeak.exe")     # installed kits have this and no .venv (friends' bug report, 2026-12-01)
 
 
 def main():
     # 2026-11-24: this launcher started review_server.py on its own: no app window, so no Frame.io reader, and Frame.io
     # comments were never read. The real app (peeak_app.py, the same as the Windows start-up entry) is started instead;
     # it hosts the server and opens its own window (or shows the one already running).
-    if os.path.isfile(APP) and os.path.isfile(APP_EXE) and "--server-only" not in sys.argv:
+    app = [PEEAK_EXE] if os.path.isfile(PEEAK_EXE) else [APP_EXE, APP] if os.path.isfile(APP) and os.path.isfile(APP_EXE) else None
+    if app and "--server-only" not in sys.argv:
         if CHECK:
-            return print(f"would start the app: {APP_EXE} {APP}")
-        subprocess.Popen([APP_EXE, APP], cwd=HERE, close_fds=True)
+            return print(f"would start the app: {' '.join(app)}")
+        subprocess.Popen(app, cwd=HERE, close_fds=True)
         return
     running = up()
     browser = next((b for b in BROWSERS if os.path.isfile(b)), None)

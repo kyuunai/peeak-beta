@@ -89,7 +89,10 @@ def find_project(arg):
     p = os.path.join(DRAFTS, arg)
     if os.path.isdir(p):
         return p
-    hits = [d for d in os.listdir(DRAFTS) if arg.lower() in d.lower() and os.path.isdir(os.path.join(DRAFTS, d))]
+    # else the job code, exactly (a team member's bug report, 2026-12-01: a part of the name matched, so "CR-05" took CR-050..059)
+    code = lambda s: (re.search(r"(?<![A-Za-z0-9])((?:CR|C)-\d+)(?!\d)", s, re.I) or [None, ""])[1].upper()
+    hits = [d for d in os.listdir(DRAFTS) if code(d) and code(d) == arg.strip().upper()
+            and os.path.isdir(os.path.join(DRAFTS, d))]
     if len(hits) == 1:
         return os.path.join(DRAFTS, hits[0])
     sys.exit(f"Project not found or not unique: {arg} -> {hits}")
@@ -1121,8 +1124,8 @@ def round_start(pname):
         return 0
     vm = re.search(r"(?i)\bv(\d+)\s*$", pname)
     ver = f"v{vm.group(1)}" if vm else "v1"
-    work = __import__("peeak_paths").work_root()
-    dirs = [d for d in _g.glob(os.path.join(_g.escape(work), f"*_{m.group(1).upper()}", "_edit", "capcut_backup_*")) if os.path.isdir(d)]
+    dirs = [d for j in __import__("peeak_paths").job_dirs(m.group(1).upper())
+            for d in _g.glob(os.path.join(_g.escape(j), "_edit", "capcut_backup_*")) if os.path.isdir(d)]
     mine = [d for d in dirs if d.lower().endswith("_" + ver)] or dirs
     ts = sorted((os.path.getmtime(d) for d in mine), reverse=True)
     if not ts:

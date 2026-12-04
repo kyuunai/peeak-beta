@@ -42,6 +42,7 @@ function drawJobs() {
       } else if (j.state === "done") {
         cls = cls || "ok";
         parts.push(`<b>✓ ${filed.length} hook${filed.length === 1 ? "" : "s"} ready to upload: ${esc(filed.join(", "))}</b>
+          ${POST_REVIEW ? `<div class="prog">First <a class="hlink" href="${esc(safeUrl(POST_REVIEW))}" target="_blank">Manly Review ↗</a>: drop these files on the job's project there (a new project: its Notion link, the brief and the files) and fix every Required note. Then Frame.io.</div>` : ""}
           <div class="prog">The folder${r.folder ? "" : ""} and your Frame.io project are open: drag the files into the job's folder (a revision goes on top of the old video so Frame.io stacks it). Then press Uploaded.</div>
           <div class="log">${esc(r.folder || "")}</div>
           <div class="acts"><button class="btn primary" data-job="post" data-ja="uploaded">Uploaded</button><button class="btn" data-job="post" data-ja="folder">Open folder</button><button class="btn" data-job="post" data-ja="ok">Later</button></div>`);
@@ -211,6 +212,7 @@ function drawEngine(e) {
       <div class="hsetrow"><span>Keep unused cache for</span>${num("hecache", s.cache_keep_days || 7, 1, 60)}<span>days</span><button class="btn" id="hecachego">Clean now</button></div>
       <div class="muted" style="font-size:12px;margin:2px 0 0 39px" id="hecachemsg">${(() => { const l = (e.cache || {}).last; return l ? (l.ok ? `Last cleanup ${esc(String(l.at).slice(5, 16))}: ${l.removed} files, ${(l.freed_mb / 1000).toFixed(1)} GB freed · ${(l.left_mb / 1000).toFixed(1)} GB kept` : esc(l.skipped || "")) : "Not cleaned yet"; })()}</div>
       <div class="hsetrow"><span>Upload</span><select id="heup"><option value="manual"${s.upload_mode !== "auto" ? " selected" : ""}>Manual: peeak. exports and opens Frame.io, you drag</option><option value="auto" disabled>Auto: needs Frame.io API access</option></select></div>
+      <div class="hsetrow"><span>Manly Review link</span><input type="text" id="herev" placeholder="https://… (from the lead's message): finished ads are checked there before Frame.io" value="${esc(s.review_url || "")}" style="flex:1;min-width:200px"></div>
       <div class="hsetrow"><span>Downloads folder</span><input type="text" id="hedl" placeholder="pictures and emojis that aren't in the library (empty = your Downloads)" value="${esc(s.downloads_dir || "")}" style="flex:1;min-width:200px"></div>
       <div class="hsetrow"><span>Check Notion every</span>${num("henot", s.notion_every_min || 1, 1, 60)}<span>min · last read ${esc(n.synced_at || "not yet")}${n.error ? ` · <span style="color:var(--danger)">${esc(n.error)}</span>` : ""}</span></div></div>
     <div class="hset"><div class="hseth">🧠 What peeak. learned</div>
@@ -228,6 +230,7 @@ function drawEngine(e) {
     st.ai_max_jobs = Math.max(1, Math.min(10, parseInt($("#heaimax").value, 10) || 1));
     st.test_codes = $("#hetest").value.split(/[\s,]+/).filter(Boolean);
     st.upload_mode = $("#heup").value; st.notion_every_min = Math.max(1, Math.min(60, parseInt($("#henot").value, 10) || 1));
+    st.review_url = $("#herev").value.trim();
     st.downloads_dir = $("#hedl").value.trim();   // the Claude tabs' names: Setup ▸ Claude for clip jobs / AI ads (09-home.js)
     st.checks = $("#hechecks").value || "thorough";
     st.broll_source = $("#hebroll").value || "picsio";
@@ -328,10 +331,14 @@ api("/api/engine").then(e => setTabs(e.settings)).catch(() => {});
   addEventListener("keydown", e => { if (e.key === "Escape") box.classList.remove("show"); });
 })();
 // ---------- Approve & post (Manual upload, ENGINE_PLAN.md section 4) ----------
+let POST_REVIEW = "";   // Manly Review's link (Setup ▸ Background), read when Approve & post starts
 $("#postbtn").onclick = async () => {
   if (!projName) return;
   const hooks = (typeof P !== "undefined" && P && P.timelines ? (P.order || Object.keys(P.timelines)) : []).filter(t => /^H\d+$/i.test(t));
-  if (!confirm(`Approve & post ${verLabel(projName)}?\n\npeeak. waits while you export ${hooks.join(", ") || "every hook"} in CapCut, one after another (Ctrl+M, any name or folder). Each is named <Notion name>_H1… and filed in the job's folder. Then the folder and your Frame.io project open so you can drag them in.`)) return;
+  POST_REVIEW = await api("/api/engine").then(e => (e.settings || {}).review_url || "").catch(() => "");
+  if (!confirm(`Approve & post ${verLabel(projName)}?\n\npeeak. waits while you export ${hooks.join(", ") || "every hook"} in CapCut, one after another (Ctrl+M, any name or folder). Each is named <Notion name>_H1… and filed in the job's folder.`
+    + (POST_REVIEW ? " Then run them through Manly Review and fix every Required note before Frame.io." : "")
+    + ` Then the folder and your Frame.io project open so you can drag them in.`)) return;
   const r = await api("/api/post", { project: projName }).catch(e => ({ error: e.message }));
   if (r.error) return toast("Approve & post: " + r.error, 5000);
   pollJobs();

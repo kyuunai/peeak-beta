@@ -39,6 +39,7 @@ BOARDS = [   # the two job boards of "Manly - Creative Team" (BETA 0.05 PR-INTAK
 ]
 SKIP_STAGES = {"strategy", "creator filming", "backlog", "cancelled", "canceled"}   # not an editor's job (yet)
 DONE_WORDS = ("uploaded", "done", "complete", "archived", "posted", "live")
+FINISHED_STAGES = ("final qa", "ready for upload", "uploaded", "delivered", "done")   # past editing: never a new job
 
 
 def jload(p, default=None):
@@ -80,6 +81,8 @@ def set_editor(run_tool, tools_dir, name, uid, email=None):
     name, uid = (name or "").strip(), (uid or "").strip().lower()
     if not name or not UUID.match(uid):
         return {"ok": False, "error": "a Notion name and a Notion user id (32 hex characters, with or without dashes) are needed"}
+    if UUID.match(name):               # (friends' bug report, 2026-12-01: the name was once saved as the Notion user id)
+        return {"ok": False, "error": "that's a Notion user id, not a name: type your name as it shows in the Editor column of your job board"}
     if "-" not in uid:
         uid = f"{uid[:8]}-{uid[8:12]}-{uid[12:16]}-{uid[16:20]}-{uid[20:]}"
     argv = [os.path.join(tools_dir, "set_editor.py"), "--name", name, "--id", uid] + (["--email", email.strip()] if email and email.strip() else [])
@@ -198,16 +201,18 @@ def _classify(stage, status):
         return "uploaded"          # user, 2026-11-20: uploaded jobs show in the menu too (their own tab)
     if "in review" in st or "in review" in s:
         return "review"            # user, 2026-11-20: "add an 'In Review' tab"
-    return "new" if "not started" in st else "doing"
+    # (friends' bug report, 2026-12-01: a Final QA job whose Status went back to "Not started" was built again as new)
+    return "new" if "not started" in st and not any(f in s for f in FINISHED_STAGES) else "doing"
 
 
 FRAMEIO_WATCH = os.path.join(CLAUDE_DIR, "manly-frameio-watch.json")
 
 
-def frameio():
+def frameio(per_share=False):
     """{job code: {link, upload, comments}} from the Frame.io check (manly-frameio-watch.json: the last comments panel
-    of each upload). Only the newest version's uploads count: comments on them are revisions still to look at."""
-    out = {}
+    of each upload). Only the newest version's uploads count: comments on them are revisions still to look at.
+    per_share: a list instead, one per share, each with its "code" and "job" (the name it was read for)."""
+    out = []
     try:                                  # with the engine's own share reads laid over the hourly check's file
         import peeak_engine
         w = peeak_engine.fio_watch(FRAMEIO_WATCH)
@@ -220,8 +225,20 @@ def frameio():
             continue
         top, newest = newest_uploads(ups)
         count = sum(len(re.findall(r"(?m)^#\d+\s*$", t or "")) for t in newest.values())
-        out[code] = {"link": link, "version": top, "uploads": sorted(newest), "comments": count}
-    return out
+        out.append({"code": code, "job": (j or {}).get("job"), "link": link, "version": top, "uploads": sorted(newest), "comments": count})
+    if per_share:
+        return out
+    return {f["code"]: {k: f[k] for k in ("link", "version", "uploads", "comments")} for f in out}
+
+
+def share_of(j, shares, same_code=1):
+    """A job row's Frame.io share (frameio(per_share=True)): the one at its own Frame Link, else the one read for its Notion
+    name, else the share of its code while only one job has that code (two jobs can share a code: CR-036 in Batch 44 and 48)."""
+    mine = [s for s in shares if j.get("code") and s["code"] == j["code"]]
+    f = next((s for s in mine if j.get("frame_link") and s["link"] == j["frame_link"]), None) \
+        or next((s for s in mine if j.get("title") and _tkey(s["job"]) == _tkey(j["title"])), None) \
+        or (mine[-1] if mine and same_code == 1 else None)
+    return {k: f[k] for k in ("link", "version", "uploads", "comments")} if f else None
 
 
 def newest_uploads(ups):
@@ -446,29 +463,47 @@ def page_id(j):
     return re.sub(r"[^0-9a-f]", "", s)[-32:] or None
 
 
+def _tkey(title):
+    """A job's Notion name for comparing: no backslashes (Notion's escapes), single spaces, any case."""
+    return re.sub(r"\s+", " ", str(title or "").replace("\\", "")).strip().lower()
+
+
+def same_job(a, b):
+    """Two rows (or a row and a request's job) are one job: the same Notion page; when either has no page id, the same code
+    and, if both have one, the same name. A code alone isn't a job: codes repeat across batches (CR-036 in Batch 44 and 48)."""
+    a, b = a or {}, b or {}
+    pa, pb = page_id(a), page_id(b)
+    if pa and pb:
+        return pa == pb
+    return bool(a.get("code")) and a.get("code") == b.get("code") and (
+        not a.get("title") or not b.get("title") or _tkey(a["title"]) == _tkey(b["title"]))
+
+
 def dedupe(jobs):
     """One row per job (user 2026-11-23: finished C-jobs were listed twice, once as Ready for Upload from an older full
     list and once as "off the editing views" from the new-job watch). The best row wins, in the first one's place:
-    a row from the live views, then a row with Notion's own Stage/Status, then the watch's "off the editing views" guess."""
+    a row from the live views, then a row with Notion's own Stage/Status, then the watch's "off the editing views" guess.
+    Rows are one job when they have the same Notion page, or the same code and name (a copied page); two jobs that only
+    share a code stay two rows (friends' bug report, 2026-12-01: CR-036 of Batch 48 was hidden under Batch 44's)."""
     rank = lambda j: 0 if j.get("kind") not in ("upload", "uploaded") else (2 if j.get("status") == "off the editing views" else 1)
     pos, best = {}, {}
     for i, j in enumerate(jobs):
-        k = page_id(j) or (j.get("code") and "code:" + j["code"]) or f"row:{i}"
+        k = page_id(j) or (j.get("code") and f"code:{j['code']}|{_tkey(j.get('title'))}") or f"row:{i}"
         if k not in best:
             pos[k], best[k] = i, j
         elif rank(j) < rank(best[k]):
             best[k] = j
-    seen_code, out = {}, []
+    seen, out = {}, []
     for k in sorted(best, key=lambda k: pos[k]):
         j = best[k]
-        c = j.get("code")
-        if c and c in seen_code:            # the same code under two page ids (a copied page): keep the better row
-            o = seen_code[c]
+        same = (j["code"], _tkey(j.get("title"))) if j.get("code") else None
+        if same in seen:                    # the same code and name under two page ids (a copied page): keep the better row
+            o = seen[same]
             if rank(j) < rank(out[o]):
                 out[o] = j
             continue
-        if c:
-            seen_code[c] = len(out)
+        if same:
+            seen[same] = len(out)
         out.append(j)
     return out
 
@@ -477,9 +512,10 @@ def jobs(refresh_live=True):
     out = _jobs(refresh_live)
     out["listening"] = listening()
     out["jobs"] = dedupe(out.get("jobs") or [])
-    fio = frameio()
+    shares = frameio(per_share=True)
+    codes = [j.get("code") for j in out["jobs"]]
     for j in out.get("jobs", []):
-        f = fio.get(j.get("code"))
+        f = share_of(j, shares, codes.count(j.get("code")))
         if f:
             j["frameio"] = f
             # The tab follows Notion's Status (user 2026-11-22: revisions start only when Status is "In Revision").
@@ -505,18 +541,49 @@ def _jobs(refresh_live=True):
         fallback_err = None
     js, when, err = jobs_claude()
     # a fuller list from Claude (PEEAK\jobs.json, source "claude": every status, Ready for Upload and revisions too) wins
-    # when it is as new as the watch file and for this editor
+    # when it is as new as the watch file and for this editor; a newer watch file is laid over it (lay_watch)
     jj = jload(os.path.join(HERE, "jobs.json"), None)
-    if isinstance(jj, dict) and jj.get("source") == "claude" and jj.get("jobs") and (jj.get("editor") or {}).get("id") in (None, ed["id"]) \
-            and str(jj.get("updated") or "")[:16] >= str(when or ""):
-        js, when, err = [], str(jj.get("updated"))[:16], None
+    if isinstance(jj, dict) and jj.get("source") == "claude" and jj.get("jobs") and (jj.get("editor") or {}).get("id") in (None, ed["id"]):
+        full = []
         for j in jj["jobs"]:
             # the tab comes from Stage / Status here (so new tabs like In Review work), else the file's own "kind"
             kind = (_classify(j.get("stage"), j.get("status")) if (j.get("stage") or j.get("status")) else None) or j.get("kind")
             if kind:
-                js.append(dict(j, kind=kind, code=j.get("code") or code_of(j.get("title")), ai=bool(j.get("ai")) or is_ai(j.get("title"))))
+                full.append(dict(j, kind=kind, code=j.get("code") or code_of(j.get("title")), ai=bool(j.get("ai")) or is_ai(j.get("title"))))
+        if as_new(jj.get("updated"), when):
+            js, when, err = full, str(jj.get("updated"))[:16], None
+        else:
+            js, err = lay_watch(full, js), None
     return {"ok": True, "source": "claude", "updated": when, "jobs": js, "error": err, "live_error": fallback_err, "editor": ed,
             "pending": [r for r in requests() if r.get("kind") == "refresh_jobs" and r.get("status") in ("waiting", "taken")]}
+
+
+def as_new(a, b):
+    """Is time a as new as time b, to the minute? Each written "2026-12-01 16:31" or ISO "2026-12-01T16:05[:33]" (friends'
+    bug report, 2026-12-01: compared as text, the space sorts before "T", so a newer list lost to an older ISO time)."""
+    ta, tb = (_when(str(s or "").replace("T", " ", 1)[:16]) for s in (a, b))
+    if ta is None or tb is None:
+        return str(a or "")[:16] >= str(b or "")
+    return ta >= tb
+
+
+def lay_watch(full, watch):
+    """The fuller list with the newer new-job watch laid over it (the watch reads the editing views only): the watch's
+    Stage/Status for the jobs it has, the jobs it found that the list lacks added, every other job kept as the list had it
+    (friends' bug report, 2026-12-01: the watch's list replaced the whole one, so Final QA and Ready for Upload jobs were
+    gone until the next Refresh)."""
+    key = lambda j: page_id(j) or (j.get("code"), _tkey(j.get("title")))
+    out, at = [dict(j) for j in full], {}
+    for i, j in enumerate(out):
+        at.setdefault(key(j), i)
+    for w in watch:
+        i = at.get(key(w))
+        if i is None:
+            out.append(w)
+        elif w.get("stage") or str(out[i].get("stage") or "").strip().lower() in ("", "ready for editing", "editing"):
+            # a job the watch saw leave the editing views (no Stage) only moves a row the list had on them
+            out[i] = dict(out[i], stage=w.get("stage"), status=w.get("status"), kind=w.get("kind"))
+    return out
 
 
 # ---------- requests for Claude ----------
@@ -566,7 +633,7 @@ def request(kind, job=None, ask=None):
         # Start (2026-11-23, one tab per job; AI Starts too since 2026-11-27); only one the mother tab hasn't answered yet
         # does. job_tab: one per job, any number of jobs.
         if kind in ("start_job", "start_ai_job", "job_tab") and r.get("kind") == kind and (r.get("tab_state") or kind == "job_tab"):
-            if (r.get("job") or {}).get("code") == (job or {}).get("code") and (
+            if same_job(r.get("job"), job) and (
                     r.get("status") in ("waiting", "taken") or kind == "job_tab" and r.get("status") == "done"):
                 return {"ok": True, "request": r, "already": True}   # that same job is already on its way (or has its tab)
             continue

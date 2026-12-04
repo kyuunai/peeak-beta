@@ -237,8 +237,8 @@ def _job_dir(code):
     code = str(code or "").upper().strip()
     if not re.match(r"^(CR|C)-\d+$", code) or not os.path.isfile(os.path.join(CLAIMS, f"{code}.json")):
         return None
-    hits = [d for d in glob.glob(os.path.join(glob.escape(WORK), "*_" + code)) if os.path.isdir(d)]
-    return sorted(hits, key=os.path.getmtime)[-1] if hits else None
+    hits = [d for d in _paths.job_dirs(code) if os.path.isdir(d)]      # month folders too (friends' bug report, 2026-12-01)
+    return hits[0] if hits else None
 
 
 def _probe(path):

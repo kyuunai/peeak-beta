@@ -38,18 +38,14 @@ def settings():
 
 
 def library_rows():
-    root = None
-    try:
-        sys.path.insert(0, os.path.expanduser(r"~\.claude\skills\manly-ad-standards\scripts"))
-        import manly_config as MC
-        if MC.LIBRARY and os.path.isdir(MC.LIBRARY):
-            root = MC.LIBRARY
-    except Exception:
-        pass
-    root = root or next((f"{d}:\\MANLY CONTENTS" for d in "DEFGHIJKLMNOPQRSTUVWXYZ" if os.path.isdir(f"{d}:\\MANLY CONTENTS\\01 MANLY PRODUCT")), r"Z:\MANLY CONTENTS")
-    p = os.path.join(root, "_LIBRARY_INDEX.csv")
+    """The library index by file name and by clip ID: the first _LIBRARY_INDEX.csv in the library folders (PEEAK\\peeak_paths.py:
+    manly-config.json library_dir, Setup's media folders, then Z:\\MANLY CONTENTS; friends' bug report, 2026-12-01)."""
+    if os.path.join(os.path.dirname(HERE), "PEEAK") not in sys.path:
+        sys.path.append(os.path.join(os.path.dirname(HERE), "PEEAK"))
+    import peeak_paths
+    p = peeak_paths.library_file("_LIBRARY_INDEX.csv")[0]
     by = {}
-    if os.path.isfile(p):
+    if p:
         for r in csv.DictReader(open(p, encoding="utf-8-sig")):
             b = os.path.basename((r.get("path") or "").replace("\\", "/")).lower()
             if b:

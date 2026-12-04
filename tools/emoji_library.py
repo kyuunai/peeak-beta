@@ -5,9 +5,11 @@ usage: emoji_library.py --status                        what the library has, by
        emoji_library.py --set faces|people|all [--dry-run]    fetch a whole group into the library (downloads: the user's go)
        emoji_library.py --get 😳 🙃 "grimacing face"      fetch these few (downloads: the user's go)
 
-Library: Z:\MANLY CONTENTS\09 POP-UPS & GRAPHICS\EMOJI. Files are named <name>_<codepoints>.png like the ones already there
-(flushed-face_1f633.png), 160x160 RGBA, re-saved with Pillow (Emojipedia's PNGs carry 4 stray bytes after IEND that ffmpeg
-refuses; CR-019, 2026-11-19). render_job.py and quick_fix.py find an emoji by its codepoints, ignoring FE0F.
+Library: <B-roll library>\09 POP-UPS & GRAPHICS\EMOJI, in the first library folder that has one (PEEAK\peeak_paths.py:
+manly-config.json library_dir, Setup's media folders, then Z:\MANLY CONTENTS). Files are named <name>_<codepoints>.png
+like the ones already there (flushed-face_1f633.png), 160x160 RGBA, re-saved with Pillow (Emojipedia's PNGs carry 4 stray
+bytes after IEND that ffmpeg refuses; CR-019, 2026-11-19). render_job.py and quick_fix.py find an emoji by its codepoints,
+ignoring FE0F.
 Groups (from Unicode's list, skin-tone variants left out; a skin tone is fetched with --get when a hook needs it):
   faces   Smileys & Emotion: faces, hearts, hands over the face (about 170)
   people  People & Body: hands and gestures, people, body parts (about 400 without skin tones)
@@ -23,7 +25,16 @@ deleted; rate limits and network hiccups wait and retry. Still not found: listed
 """
 import io, json, os, re, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
 
-LIB = r"Z:\MANLY CONTENTS\09 POP-UPS & GRAPHICS\EMOJI"
+
+def _lib():
+    """(the library's emoji folder or None, every place looked) from PEEAK\\peeak_paths.py (friends' bug report, 2026-12-01:
+    Z:\\ was written in here, the author's drive)."""
+    sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "PEEAK"))
+    import peeak_paths
+    return peeak_paths.library_file("09 POP-UPS & GRAPHICS", "EMOJI")
+
+
+LIB, LOOKED = _lib()
 LIST_URL = "https://unicode.org/Public/emoji/latest/emoji-test.txt"
 PIC_URL = "https://em-content.zobj.net/source/apple/{set}/{slug}.png"
 PAGE_URL = "https://emojipedia.org/{chars}"
@@ -153,8 +164,9 @@ def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0
-    if not os.path.isdir(LIB):
-        print(f"STOP: the library folder isn't reachable: {LIB} (is the PHAT BOI drive Z: connected?)")
+    if not LIB or not os.path.isdir(LIB):
+        where = ("looked for " + " and ".join(LOOKED)) if LOOKED else "no library folder is set (library_dir in ~\\.claude\\manly-config.json)"
+        print(f"STOP: the library's emoji folder isn't reachable: {where}")
         return 1
     lib = have()
     if argv[0] == "--status":

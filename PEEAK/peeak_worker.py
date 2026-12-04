@@ -5,13 +5,15 @@ connector, turning revision notes into fixes, building. Each run is a separate p
 It uses the Claude account signed in on this PC (Setup ▸ Claude sign-in: the user signs in themselves in the browser;
 peeak. never types or sees a password).
 
-- find_claude(): claude on PATH, the standalone install (~\.local\bin), or the Claude desktop app's own copy (newest).
+- find_claude(): a real claude.exe (on PATH, the standalone install ~\.local\bin, or the Claude desktop app's own copy,
+  newest), else an npm install's cli.js, started with node (_argv); never the npm claude.cmd shim.
 - auth(): signed in or not (claude auth status), cached for a minute.
 - sign_in(): opens a console window running "claude auth login" (the browser opens; the user signs in there).
 - run(prompt, ...): one headless run; returns {"ok", "text", "cost", "limited", "error", "secs", "session", "last_words",
   "timed_out", "resumed"} (helpers in the foreground, resumed once without its result line). Usage limits are
   spotted from Claude's own answer, so peeak. can pause and warn (the shared account's heads-up).
-- WORKERS: what runs now, for the pot and the usage view.
+- WORKERS: what runs now, for the pot and the usage view; running() lists them, stop_all() stops them all when the user
+  quits peeak. and says so (peeak_app.ok_to_quit).
 """
 import glob, json, os, re, shutil, subprocess, threading, time
 
@@ -22,6 +24,8 @@ NEWCON = 0x00000010                  # CREATE_NEW_CONSOLE
 _AUTH = globals().get("_AUTH", {"at": 0, "res": None})
 _EXE = globals().get("_EXE", {"at": 0, "path": None})
 WORKERS = globals().get("WORKERS", {})                         # id -> {"what", "job", "started", "pid"}
+_PROCS = globals().get("_PROCS", {})                           # id -> that run's process (stop_all)
+_CLOSING = globals().get("_CLOSING", {"on": False})            # peeak. is quitting: no new run starts
 _WLOCK = globals().get("_WLOCK", threading.Lock())
 USAGE = globals().get("USAGE", {"limited": False, "since": None, "text": None, "runs": 0, "last_ok": None})
 LIMIT_WORDS = re.compile(r"(?i)(usage limit|limit reached|out of (usage|credits)|hit your limit|5-hour limit|weekly limit|limit[^|\n]{0,40}\|\d{10})")
@@ -33,16 +37,46 @@ def _vkey(p):
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
 
+def _is_exe(p):
+    return bool(p) and p.lower().endswith(".exe") and os.path.isfile(p)
+
+
+def _npm_claude(shim):
+    """[node.exe, cli.js] for an npm install of Claude Code, as its claude.cmd shim starts it ("%dp0%\\node_modules\\...\\cli.js"
+    %*, node.exe beside the shim or on PATH), or [the .exe the shim starts]; None when there's none."""
+    d = os.path.dirname(shim)
+    try:
+        with open(shim, encoding="utf-8", errors="replace") as f:
+            m = re.search(r'"%~?dp0%?\\([^"%]+)"\s*%\*', f.read())
+    except OSError:
+        m = None
+    node = next((n for n in (os.path.join(d, "node.exe"), shutil.which("node.exe"),
+                             os.path.join(os.environ.get("ProgramFiles") or r"C:\Program Files", "nodejs", "node.exe")) if _is_exe(n)), None)
+    for t in ([os.path.normpath(os.path.join(d, m.group(1)))] if m else []) + [os.path.join(d, "node_modules", "@anthropic-ai", "claude-code", "cli.js")]:
+        if _is_exe(t):
+            return [t]
+        if node and t.lower().endswith((".js", ".mjs", ".cjs")) and os.path.isfile(t):
+            return [node, t]
+    return None
+
+
 def find_claude():
-    if _EXE["path"] and time.time() - _EXE["at"] < 600 and os.path.isfile(_EXE["path"]):
+    # never a .cmd/.bat: cmd.exe cut the -p prompt at its first newline and dropped every flag after it (friends' bug report, 2026-12-01)
+    if _EXE.get("argv") and time.time() - _EXE["at"] < 600 and os.path.isfile(_EXE["path"]):
         return _EXE["path"]
-    cands = [shutil.which("claude"), os.path.join(os.path.expanduser("~"), ".local", "bin", "claude.exe")]
     la = os.environ.get("LOCALAPPDATA", "")
     app = sorted(glob.glob(os.path.join(la, "Claude-Data", "*", "claude-code", "*", "*", "claude.exe")), key=_vkey, reverse=True)
-    cands += app
-    path = next((c for c in cands if c and os.path.isfile(c)), None)
-    _EXE.update(path=path, at=time.time())
-    return path
+    exe = next((c for c in [shutil.which("claude.exe"), os.path.join(os.path.expanduser("~"), ".local", "bin", "claude.exe")] + app if _is_exe(c)), None)
+    shims = [shutil.which("claude.cmd"), os.environ.get("APPDATA") and os.path.join(os.environ["APPDATA"], "npm", "claude.cmd")]
+    argv = [exe] if exe else next((a for a in (_npm_claude(s) for s in shims if s) if a), None)
+    _EXE.update(path=argv[-1] if argv else None, argv=argv, at=time.time())
+    return _EXE["path"]
+
+
+def _argv(exe):
+    """The start of the command line for find_claude()'s answer: node.exe first for an npm install's cli.js."""
+    a = _EXE.get("argv")
+    return list(a) if a and a[-1] == exe else [exe]
 
 
 def auth(force=False):
@@ -53,7 +87,7 @@ def auth(force=False):
         res = {"found": False, "signed_in": False, "detail": "Claude Code isn't installed on this PC"}
     else:
         try:
-            r = subprocess.run([exe, "auth", "status", "--json"], capture_output=True, timeout=40, creationflags=NOWIN, cwd=BETA)
+            r = subprocess.run(_argv(exe) + ["auth", "status", "--json"], capture_output=True, timeout=40, creationflags=NOWIN, cwd=BETA)
             d = json.loads((r.stdout or b"{}").decode("utf-8", "replace") or "{}")
             acct = d.get("account") if isinstance(d.get("account"), dict) else {}
             email = d.get("email") or d.get("emailAddress") or acct.get("email") or acct.get("emailAddress")
@@ -97,7 +131,7 @@ def sign_in():
         return {"ok": False, "error": "Claude Code isn't installed on this PC"}
     # claude itself in its own console window (a cmd /c wrapper lost its quotes, 2026-11-22): it opens the browser, waits
     # for the sign-in there, then ends and the window closes
-    subprocess.Popen([exe, "auth", "login", "--claudeai"], creationflags=NEWCON, cwd=BETA)
+    subprocess.Popen(_argv(exe) + ["auth", "login", "--claudeai"], creationflags=NEWCON, cwd=BETA)
     _AUTH["at"] = 0
     return {"ok": True}
 
@@ -115,7 +149,7 @@ def switch_account():
         return {"ok": False, "error": "Claude is working on " + ", ".join(str(b) for b in busy[:3])
                 + ": switch when it's done, so that work isn't cut off"}
     try:
-        subprocess.run([exe, "auth", "logout"], capture_output=True, timeout=40, creationflags=NOWIN, cwd=BETA)
+        subprocess.run(_argv(exe) + ["auth", "logout"], capture_output=True, timeout=40, creationflags=NOWIN, cwd=BETA)
     except Exception as e:
         return {"ok": False, "error": f"Couldn't sign out of Claude: {e.__class__.__name__}"}
     _AUTH["at"] = 0
@@ -191,6 +225,23 @@ def kill_tree(p):
         pass
 
 
+def running():
+    """The runs going now ({"what", "job", "started", "pid"}), without asking Claude anything (view() checks the sign-in)."""
+    with _WLOCK:
+        return [dict(v) for v in WORKERS.values()]
+
+
+def stop_all():
+    """peeak. is quitting and the user said to stop Claude's work: no new run starts, and every run going now stops with
+    everything it started. Returns how many were stopped."""
+    _CLOSING["on"] = True
+    with _WLOCK:
+        procs = list(_PROCS.values())
+    for p in procs:
+        kill_tree(p)
+    return len(procs)
+
+
 def _needs_finish(res, finish, timeout):
     # rc != 0: stopped from outside (taskkill, the user, 2026-11-26 "Stop them"): never resumed behind their back
     return bool(finish and finish not in (res.get("text") or "") and res.get("session") and not res.get("limited") and res.get("rc", 0) == 0
@@ -198,10 +249,12 @@ def _needs_finish(res, finish, timeout):
 
 
 def _once(exe, args, what, job, cwd, timeout, on_line, env_extra=None):
-    argv = [exe] + args[:2] + ["--output-format", "stream-json", "--verbose"] + args[2:]
+    argv = _argv(exe) + args[:2] + ["--output-format", "stream-json", "--verbose"] + args[2:]
     wid = f"{int(time.time()*1000)}-{os.urandom(3).hex()}-{what}"
     t0, text, cost, err, limited, sid, last, dead = time.time(), "", None, None, False, None, "", {"timed_out": False}
     env = dict(os.environ, **FOREGROUND_ENV, **(env_extra or {}))
+    if _CLOSING["on"]:
+        return {"ok": False, "error": "peeak. is closing", "limited": False}
     try:
         p = subprocess.Popen(argv, cwd=cwd or BETA, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              creationflags=NOWIN, env=env)
@@ -209,6 +262,10 @@ def _once(exe, args, what, job, cwd, timeout, on_line, env_extra=None):
         return {"ok": False, "error": f"Couldn't start Claude: {e}", "limited": False}
     with _WLOCK:
         WORKERS[wid] = {"what": what, "job": job, "started": t0, "pid": p.pid}
+        _PROCS[wid] = p
+        closing = _CLOSING["on"]
+    if closing:                              # stop_all ran while this one started: it stops too
+        kill_tree(p)
 
     def kill():
         dead["timed_out"] = True
@@ -245,6 +302,7 @@ def _once(exe, args, what, job, cwd, timeout, on_line, env_extra=None):
         killer.cancel()
         with _WLOCK:
             WORKERS.pop(wid, None)
+            _PROCS.pop(wid, None)
     if err and LIMIT_WORDS.search(err):
         limited = True
     USAGE["runs"] += 1

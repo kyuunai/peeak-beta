@@ -162,8 +162,8 @@ def job_folder(code):
     folder = next((v.get("folder") for v in ((jload(WATCH, {}) or {}).get("prepped") or {}).values() if v.get("code") == code), None)
     if folder and os.path.isdir(folder):
         return folder
-    found = [p for p in glob.glob(os.path.join(WORK, f"*_{code}")) if os.path.isdir(p)]
-    return max(found, key=os.path.getmtime) if found else None
+    found = [p for p in _paths.job_dirs(code) if os.path.isdir(p)]     # month folders too (friends' bug report, 2026-12-01)
+    return found[0] if found else None
 
 
 def _strat_done(st, i):

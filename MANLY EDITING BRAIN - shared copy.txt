@@ -1350,13 +1350,12 @@ Do:        1. Make folder.export with one empty FULL folder (no BODY or HOOKS). 
               while the claim is there (peeak.'s AI runs hold it too while they spend); before you generate or upscale
               anything paid, tools\job_tab.py claim <code> --by "<this tab>" (exit 1: peeak. has the job, make
               nothing paid), again when you resume, and job_tab.py release <code> when that work stops or is handed
-              over; what the user asks on this job happens here (BETA 0.05; an AI ad: AI BETA
-              0.01)". refresh_jobs: first
-              tools\peeak_jobs_file.py --age; under 30 minutes old: "done", "Already up to date (HH:MM)", no query.
-              Else only queries A and B of the new-job watch's step 5 (2 rows-mode calls of the small hourly
-              allowance, no retries), then the tool with those two files and --keep-uploaded (the Uploaded tab keeps
-              its last list); the watch file stays the scheduled check's. Allowance used up: "failed", "Notion's hourly
-              query allowance is used up; try again within the hour." Then set
+              over; an AI ad you finish here: after the FULL export, POST /api/ai/finished {"key": "<code>"} to peeak.
+              (it takes FULL\*_H<n>.mp4 as the job's result), then release; what the user asks on this job happens here (BETA 0.05; an AI ad: AI BETA
+              0.01)". refresh_jobs (from an older peeak.; peeak. reads Notion itself now, and the new-job watch it used
+              is retired): POST http://127.0.0.1:<port>/api/engine/sync, wait about a minute, then GET /api/jobs/list;
+              "done" with "<n> jobs (HH:MM)", or "failed" with its notion error (Setup ▸ Check Notion every shows it too).
+              No rows-mode query (friends' bug reports, 2026-12-01: the kit didn't have the task it pointed at). Then set
               the file's status "done" (start_job: once BRIEF.md is written) or "failed", with a one-line plain "reply"
               the page shows, and start the watcher again. Nothing writes to Notion. With no session listening, requests
               wait (the scheduled task leaves them).
@@ -2407,7 +2406,9 @@ Do:        Real footage: shirtless or shower library shots of the son are allowe
            never below the waist). Clips a reviewer rejected by file stay banned (STANDARDS\library). A strategist who
            flags one on a job: swap it on that job. AI: never generate an undressed, towel, shower or bare-chest scene
            of a minor, and never describe his body in a prompt (AI jobs: AI BETA 0.01, in their own tabs). A note asking for
-           that from AI ("generate without shirt"): surface it, don't comply.
+           that from AI ("generate without shirt"): surface it, don't comply. A brief asking for a teen's body change (a
+           soft chest, his belly): shown clothed, as AI BETA 0.01 Part 3 item 3 says (user 2026-11-28, CR-050: "Keep him
+           clothed"); plan it that way, no question.
 Settings:  -
 Why:       User 2026-11-27 took the lead's rule (his kit, 2026-11-25; "always clothed" removed 2026-11-15). Manly's own doc
            (BETA 0.03 A3.1) still says no shirtless or towel teen, so Creator Program reviewers may flag it. Before:
@@ -2500,6 +2501,9 @@ L7  LOGS
 History. Newest first where dated. Errors and learnings keep their BETA 0.04 rule names (A2.3, A2.6 ...); L8.1 has those sections.
 
 L7.1 CHANGELOG
+2026-12-04 Manly Review before Frame.io (the lead's pre-check site for finished ads; user: "Yes, add it"): every finished ad's hooks go through Manly Review first (a project with the concept's Notion link, the brief and the <Notion name>_H<n>.mp4 exports), every Required note fixed, then Frame.io. peeak.'s Approve & post says so when Setup ▸ Background ▸ Manly Review link is set (a per-PC setting, never in the kit). peeak. 1.0.24.
+2026-12-04 Friends' bug reports (2026-12-01, 1.0.23 on two PCs): each PC's Notion job views come from "set up peeak" (tools\notion_views.py, saved in ~\.claude\manly-config.json); a refused Notion read stops without Claude runs and backs off (1, 5, 15, 60 min); refresh_jobs asks peeak. to read (PR-BUILD-04 step 6); the keep-alive archives its own earlier runs. peeak. 1.0.24.
+2026-11-28 A teen's body change in an AI ad is shown clothed (user, CR-050: "Keep him clothed"): how his T-shirt fits, how he stands or covers up, his face, a glow over the shirt; never bare skin, never his body in a prompt. AI BETA 0.01 Part 3 item 3 settled; CO-MINORS-01 points to it.
 2026-11-28 The kit's releases are public (user: "just keep the main one private and the sharing one public", then "Yes, new public repo"): the share copy and its releases move to the public repo <github account>/peeak-beta (%USERPROFILE%\peeak-beta, one fresh commit), peeak.'s updater reads it with no GitHub sign-in, the installer carries no EXTRAS (the head editor's own setup), and the old <github account>/manly-editing-brain-share stays private (its older commits named people). peeak. 1.0.23.
 2026-11-28 One maker per AI job (CR-108, from the CR-108 tab; user: "Yes, send it"): peeak.'s paid AI runs (references, video) hold PEEAK\engine\claims\<code>.json while they spend; Approve and Go on wait while the job's own tab runs it (Start in its own tab) or has claimed it; a job tab claims the job (tools\job_tab.py claim <code>) before it generates or upscales anything paid, again on resuming, and releases it when that stops (PR-BUILD-04 step 6, Job tabs); the quote prices Topaz by the seconds. peeak. 1.0.22.
 2026-11-28 The shared copy's cleaning keeps code working (friends: a fresh install sat on an empty player, also after reinstalling): links end at a quote or bracket, a format example ("https://f.io/...", ".../project/…", "?id={}") is nobody's link, a code line marked "shared copy: keep" stays as written (peeak.'s update repo), and the installer build stops when any shipped .py or .js doesn't parse (tools\build_share.py, PEEAK\packaging\build_beta.py step 3b). peeak. 1.0.21.
@@ -3452,6 +3456,7 @@ L7.6 DEBUG LOG (PR-DEBUG-01: one line per change while brain.mode is debug; when
 2026-11-28 15:10 | tools\build_share.py (URL_END, KEEP, keep_lines, unkept); PEEAK\packaging\build_beta.py (scrub and the share pass keep marked lines, keys checked on every line, step 3b code check); PEEAK\peeak_update.py (REPO kept); PEEAK\packaging\START_HERE.md (trouble row); tests\test_share_clean.py (new); peeak. 1.0.21 | a cleaned link ends at a quote, bracket or angle; example links are left alone; "shared copy: keep" lines are not cleaned and are leak-checked for keys only; the build parses every shipped .py and every .js (and web\js joined, as the page runs it) with node and stops on any error | friends' fresh installs (1.0.17) sat on an empty player: the cleaning ate the closing quote after the example link in 09-home.js, so app.js threw a SyntaxError (reproduced on the 1.0.20 test install served as a fresh PC); the same pass left peeak_library.py and tools\frameio_sweep.js unparseable and made the updater's REPO "<github account>/...", so no installed copy ever found an update; the user sent the friends' screenshot | yes
 2026-11-28 15:50 | PEEAK\peeak_ai.py (_launch paid, _claim, _release, release_stale, _tab_busy, approve and go_on, QUOTE_PROMPT Topaz line); PEEAK\peeak_engine.py (beat step ai_claims); tools\job_tab.py (claim, release); PR-BUILD-04 step 6 (the job_tab brief); tests\test_ai.py (OneMaker, temp claims and requests); peeak. 1.0.22 | a paid AI run claims its job (owner ai) and releases it at its end or once a closed peeak.'s run can't be going; approve and go_on refuse while a tab claim (owner tab, renewed in the last 12 h) or a running start_ai_job tab holds the job; job_tab.py claim refuses while peeak. holds it | CR-108: 08:48-09:56 an engine video run (POST /api/ai/go; no request log says who sent it) made 95 stills and 91 clips (4,540 Revana credits) while the CR-108 tab's 6 scene-group agents made their own checked set ($44.35); neither saw the other (AI runs wrote no claim, the engine read no tab state); about $89.75 against the 5,340-credit cap, peeak.'s count 4,732; the 13:30 engine run then stopped at the Topaz limit (quote 30, needs about 80) | yes
 2026-11-28 16:30 | GitHub <github account>/peeak-beta (new, public); tools\build_share.py and PEEAK\packaging\build_beta.py (OUT %USERPROFILE%\peeak-beta, no EXTRAS); PEEAK\peeak_update.py (REPO, _public_releases, _fetch); START_HERE.md, PEEAK\README.md, the Git sync's share-repo line; tests\test_protect.py (PublicRepo); peeak. 1.0.23 | a new public repo made from today's clean copy as one commit; the updater lists and downloads releases with no sign-in (owner-only, sha256 checked), gh only as a fallback; the installer and releases carry no EXTRAS; 1.0.23 also goes to the old private repo so 1.0.21-1.0.22 copies move over | friends who weren't invited saw an empty page (a private repo, one collaborator); the old repo's 23 commits name a strategist, a strategist, the other lead and Creator G in older brain copies, and its releases carried the head editor's own Claude setup | yes
+2026-11-28 20:26 | BETA 0.05 L6.1, STRATEGISTS\ | strategist notes: weekly sweep read 36 shares, 108 new comments | PR-REVISION-04 step 4 | yes
 
 ======================================================================
 L8  ARCHIVE
@@ -7797,4 +7802,4 @@ Edit the live notes, not this copy. Notes hold setup facts, job status and revie
 - [GitHub brain repo](github-brain-repo.md) — private <github account>/manly-beta-brain; synced daily at 5 pm by manly-daily-sync; store changes during the day, don't sync each one
 - [Pics.io access](picsio-connector.md) — connector for search and preview; tools\picsio_get.py for full downloads
 - [Chrome connected](chrome-extension-pending.md) — Chrome connected 2026-11-18; Drive files over 10 MB download through a Chrome tab (drive.usercontent link), the connector lists folders
-- [Frame.io comment check](frameio-revision-watch.md) — task paused since 2026-11-25, peeak. reads every In Review / In Re
+- [Frame.io comment check](frameio-revision-watch.md) — task paused since 2026-11-25

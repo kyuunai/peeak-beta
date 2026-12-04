@@ -54,6 +54,8 @@ def main():
     uid = uid.replace("user://", "")
     if not name or not UUID.match(uid):
         sys.exit("need --name \"<Notion name>\" and --id <Notion user id, 8-4-4-4-12 hex>")
+    if UUID.match(name.strip().lower().replace("user://", "")) or re.fullmatch(r"[0-9a-fA-F]{32}", name.strip()):
+        sys.exit("--name is the Notion user id: give the person's name, and the id with --id (friends' bug reports, 2026-12-01)")
     if os.path.isfile(CFG):
         shutil.copyfile(CFG, CFG + ".bak_before_set_editor_" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
     os.makedirs(os.path.dirname(CFG), exist_ok=True)

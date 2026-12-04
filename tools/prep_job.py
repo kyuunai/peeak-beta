@@ -11,16 +11,18 @@ the build's own first files (master.mov, _analysis\takes.json, the analyse_audio
   1. Takes: every video file (not master*.mov, not _analysis or _edit*): length, frame rate (and whether it is
      constant), size, rotation, audio, and whether picture and sound run the same length. A variable frame rate or a
      short or missing sound track drifts out of sync once cut, so it is a question before the build.
-  2. Footage check: each take's sha1 against the raws of every other job folder in GDRIVE CLIPS, only for files of the
-     same size; a repeat is a question for the user (C-87's raws were byte-identical to C-85's).
+  2. Footage check: each take's sha1 against the raws of every other job folder in GDRIVE CLIPS (peeak_paths.job_dirs(),
+     also in month folders), only for files of the same size; a repeat is a question for the user (C-87's raws were
+     byte-identical to C-85's).
   3. Transcripts: each take heard once (faster-whisper, default small.en) with word times and NO script as context: a
      script prompt fills in words nobody says (CR-019 N15-N17). Cached by the take's sha1 in prep\transcripts.json.
      Then each script line (the VO lines of _analysis\BRIEF.md) is matched to the take that says it best; a line no
      take seems to say is a question (a briefed line not filmed). Heard on the GPU when there is one (whisper_model.py,
      its own cache keys): CR-055's 10 takes in 13-24 s instead of 60-78 s. A video without sound is not heard (its
      probe question says so); spelled numbers match digits ("one six" = "1-6").
-  4. B-roll options: for each script line, the library clips (Z:\MANLY CONTENTS\_LIBRARY_INDEX.csv: keywords, action,
-     objects, beats, setting, good-ad lines) that match it best, leaving out the last 5 jobs' clips (broll_recent.py).
+  4. B-roll options: for each script line, the library clips (<library>\_LIBRARY_INDEX.csv, peeak_paths.library_file():
+     keywords, action, objects, beats, setting, good-ad lines) that match it best, leaving out the last 5 jobs' clips
+     (broll_recent.py).
      Options only: the editor picks (R-BROLL-01 to -04).
   5. PREP.md: the takes table, the checks, the script coverage, the open questions for "next job", one status line.
      The producer's own questions (a download that stopped, a folder left out, a brief mismatch) go one per line in
@@ -53,8 +55,10 @@ import csv, difflib, glob, hashlib, json, os, re, shutil, subprocess, sys, tempf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # whisper_model.py; python -I leaves this folder off sys.path
-WORKS = os.path.join(os.path.expanduser("~"), "Desktop", "MANLY WORKS", "GDRIVE CLIPS")
-LIBRARY = r"Z:\MANLY CONTENTS\_LIBRARY_INDEX.csv"
+sys.path.append(os.path.join(os.path.dirname(HERE), "PEEAK"))
+import peeak_paths  # noqa: E402  (friends' bug report, 2026-12-01: the job root and the library were the author's C:\ and Z:\)
+WORKS = peeak_paths.work_root()
+LIBRARY, LIBRARY_LOOKED = peeak_paths.library_file("_LIBRARY_INDEX.csv")
 VIDEO = (".mov", ".mp4", ".m4v", ".mxf", ".avi", ".mkv")
 PY = sys.executable
 PY_FLAG = "-I" if sys.flags.isolated else "-E"   # tools it starts run like the prep: -I hides this laptop's user packages
@@ -160,8 +164,8 @@ def probe(path):
 def other_raws(job):
     """{size: [paths]} of video files in the other job folders (the same size is the only reason to hash one)."""
     by = {}
-    for d in glob.glob(os.path.join(WORKS, "*")):
-        if not os.path.isdir(d) or os.path.normcase(os.path.abspath(d)) == os.path.normcase(os.path.abspath(job)):
+    for d in peeak_paths.job_dirs():               # job folders only: a month folder holding this job is never compared with it
+        if os.path.normcase(os.path.abspath(d)) == os.path.normcase(os.path.abspath(job)):
             continue
         for p in takes_in(d):
             try:
@@ -289,8 +293,9 @@ def avoid_list():
 
 
 def broll_options(lines, k=3):
-    if not os.path.isfile(LIBRARY):
-        return None, "the library index isn't reachable (Z: drive)"
+    if not LIBRARY or not os.path.isfile(LIBRARY):
+        return None, "the library index isn't reachable: " + (("looked for " + " and ".join(LIBRARY_LOOKED)) if LIBRARY_LOOKED
+                                                               else "no library folder is set (library_dir in ~\\.claude\\manly-config.json)")
     rows = list(csv.DictReader(open(LIBRARY, encoding="utf-8-sig")))
     ids, names = avoid_list()
     lib = []
@@ -319,7 +324,7 @@ def broll_options(lines, k=3):
             out.append({"label": label, "line": line, "clips": [{"id": r.get("id"), "path": r.get("path"), "dur": r.get("dur"),
                                                                  "orient": r.get("orient"), "matched": hits}
                                                                 for sc, r, hits in scored[:k]]})
-    return out, f"{len(ids) + len(names)} recent clips left out"
+    return out, f"{len(ids) + len(names)} recent clips left out; paths under {os.path.dirname(LIBRARY)}"
 
 
 # --- the build's first steps, done at prep (speed-up 7) ---

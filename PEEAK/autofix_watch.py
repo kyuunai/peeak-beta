@@ -74,7 +74,8 @@ HB = os.path.join(PREVIEWS, (f"_req_heartbeat_mother_{MOTHER}.json" if MOTHER el
 
 def jload(p, default=None):
     try:
-        return json.load(open(p, encoding="utf-8"))
+        with open(p, encoding="utf-8-sig") as f:      # PowerShell writes a BOM (a team member's bug report, 2026-12-01)
+            return json.load(f)
     except Exception:
         return default
 
@@ -85,7 +86,7 @@ PORT = int(ARGS[ARGS.index("--port") + 1]) if "--port" in ARGS else int((jload(o
 
 def mine(r):
     """A waiting request of KINDS this watcher may take. One addressed to a mother tab ("mother": the name in peeak.'s Setup
-    ▸ Claude tabs) is only that tab's: a mother watcher of that name, or of that role when it gave no name."""
+    ▸ Claude tabs) is only that tab's: a mother watcher of its role, and of that name when the watcher gave one."""
     if not isinstance(r, dict) or r.get("status") != "waiting" or r.get("kind") not in KINDS:
         return False
     to = str(r.get("mother") or "").strip().lower()
@@ -93,7 +94,9 @@ def mine(r):
         return True
     if not MOTHER:
         return False
-    return TAB.lower() == to if TAB else MOTHER in (r.get("role") or "clip", "all")
+    # the role too (a team member's bug report, 2026-12-01: with one tab named for both, its clip watcher took an AI job's tab)
+    role = r.get("role") or ("ai" if r.get("kind") in ("start_ai_job", "ai_clip") else "clip")
+    return MOTHER in (role, "all") and (not TAB or TAB.lower() == to)
 
 
 def waiting_requests():
@@ -109,26 +112,72 @@ def waiting_requests():
 def take_request():
     """peeak.'s start screen (1.0.1): "Start job" and "Refresh" leave PEEAK\\requests\\*.json with status "waiting". The
     oldest one is marked "taken" and returned; the session runs it ("next job" for that job code, or the new-job watch),
-    then sets "done" or "failed" with a "reply" (peeak_jobs.py has the format)."""
+    then sets "done" or "failed" with a "reply" (peeak_jobs.py has the format).
+    A watcher claims a request first: it renames the file to <file>.<pid>.<time>.claimed (of two watchers only one can),
+    then writes it back under its own name as "taken". None when no request was claimed and marked (nothing is printed)."""
+    unclaim_stale()
     for p in sorted(glob.glob(os.path.join(REQ_DIR, "*.json"))):
-        r = jload(p, None)
-        if not mine(r):
+        if not mine(jload(p, None)):
+            continue
+        held = f"{p}.{os.getpid()}.{int(time.time())}.claimed"
+        try:
+            os.replace(p, held)        # (a team member's bug report, 2026-12-01: two watchers both took one request)
+        except FileNotFoundError:
+            continue                   # another watcher has it
+        except OSError:
+            return None                # peeak. is reading it right now: the next look takes it (still oldest first)
+        r = jload(held, None)
+        if not mine(r):                # another watcher took it and wrote it back between our read and the claim
+            put_back(held, p)
             continue
         r["status"], r["taken_at"] = "taken", time.strftime("%Y-%m-%d %H:%M:%S")
         r["reply"] = (f"Claude is opening {(r.get('job') or {}).get('code') or 'the job'}'s own tab"
                       + (f": click its card in the “{TAB}” tab." if TAB else ": click its card in the mother tab." if MOTHER else ".")
                       ) if r.get("kind") in ("start_job", "start_ai_job", "job_tab") else "Claude took it."
         tmp = f"{p}.{os.getpid()}.{os.urandom(4).hex()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(r, f, ensure_ascii=False, indent=1)
-        for i in range(40):
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(r, f, ensure_ascii=False, indent=1)
+            for i in range(40):
+                try:
+                    os.replace(tmp, p)
+                    break
+                except PermissionError:
+                    if i == 39:
+                        raise
+                    time.sleep(0.05)
+        except OSError:                # "taken" couldn't be saved: the request goes back as it was, and isn't handed over
             try:
-                os.replace(tmp, p)
-                break
-            except PermissionError:
-                time.sleep(0.05)
+                os.remove(tmp)
+            except OSError:
+                pass
+            put_back(held, p)
+            return None
+        try:
+            os.remove(held)
+        except OSError:
+            pass
         return dict(r, file=p)
     return None
+
+
+def put_back(held, p):
+    """A claimed request file back under its own name (unless a newer one is there now)."""
+    try:
+        if os.path.exists(p):
+            os.remove(held)
+        else:
+            os.replace(held, p)
+    except OSError:
+        pass
+
+
+def unclaim_stale(age=120):
+    """Requests a watcher claimed but never wrote back (it stopped in between) go back to waiting after age seconds."""
+    for held in glob.glob(os.path.join(REQ_DIR, "*.json.*.*.claimed")):
+        p, _, t, _ = held.rsplit(".", 3)
+        if t.isdigit() and time.time() - int(t) > age:
+            put_back(held, p)
 
 
 def code_of(name):

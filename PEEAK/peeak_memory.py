@@ -191,11 +191,17 @@ def backfill(work=None, scan=None, force=False):
         scan = mod.scan
     n = 0
     try:
-        names = sorted(os.listdir(work))
+        folders = [os.path.join(work, x) for x in sorted(os.listdir(work))]
     except OSError:
-        names = []
-    for name in names:
-        folder = os.path.join(work, name)
+        folders = []
+    try:                                       # and the jobs one month folder down (friends' bug report, 2026-12-01)
+        P = __import__("peeak_paths")
+        if os.path.normcase(os.path.normpath(work)) == os.path.normcase(P.work_root()):
+            folders += [d for d in P.job_dirs() if os.path.dirname(d) != os.path.normpath(work)]
+    except Exception:
+        pass
+    for folder in folders:
+        name = os.path.basename(folder)
         m = re.search(r"((?:CR|C)-\d{2,5})", name)
         if not (m and os.path.isdir(os.path.join(folder, "_analysis"))):
             continue

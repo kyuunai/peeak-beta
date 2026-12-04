@@ -11,8 +11,8 @@ usage: peeak_jobs_file.py "<board>=<rows file>" ["<board>=<rows file>" ...] [--u
   <rows file>  The Notion query tool's rows-mode JSON ({"results": [...]}, as saved when it was too big to show), or
                the same rows copied into a small file (a list, or {"results": [...]}) with the Notion column names
                (url, Concept Name, Stage, Status Type / "Status ", Priority, Creative Code, Ad Format,
-               date:Uploaded Date:start) or short ones (url, title, stage, status, priority, code, ad_format,
-               uploaded). "empty" = the query ran and found no rows.
+               date:Uploaded Date:start, Frame Link) or short ones (url, title, stage, status, priority, code,
+               ad_format, uploaded, frame_link). "empty" = the query ran and found no rows.
   --uploaded N how many uploaded jobs to keep, newest first (default 30; the user's Uploaded tab, 2026-11-20).
   --keep-uploaded  no Uploaded rows given: keep the uploaded jobs of the current PEEAK\jobs.json (peeak.'s Refresh
                re-reads only the live stages; also when an Uploaded query hit the allowance).
@@ -23,12 +23,13 @@ ran out after about 6 calls in an hour, workspace-wide). So the watch makes four
 (and none when the list is under 30 minutes old), and nothing retries a call that answered usage_limit_reached.
 
 Writes {"source": "claude", "updated", "editor": {name, id}, "jobs": [{code, title, url, board, stage, status, priority,
-created, uploaded, kind, ai}]} with a retrying replace (peeak. reads it while it is open). Kept stages: Ready for
-Editing, Editing, Final QA, Ready for Upload, Uploaded (Strategy, Creator Filming, Backlog and Cancelled are left out).
-kind: Uploaded -> uploaded, In Revision -> revision, Ready for Upload -> upload (most of those say "Done"),
-Not started -> new, else doing; peeak. moves a doing job under Revisions when the Frame.io check has comments on its
-newest upload. ai: the title or Ad Format has AI as a standalone capital word, or an AI ad format (AI Animation, AI
-Song Animation, AI-UGC, AI-Scene); those jobs go to the OPTIMUM PRIDE tab (PR-INTAKE-02 step 4, user 2026-11-20).
+created, uploaded, kind, ai, frame_link}]} with a retrying replace (peeak. reads it while it is open). Kept stages: Ready
+for Editing, Editing, Final QA, Ready for Upload, Uploaded (Strategy, Creator Filming, Backlog and Cancelled are left out).
+kind: Uploaded -> uploaded, In Revision -> revision, Ready for Upload -> upload (most of those say "Done"), In Review ->
+review, Not started -> new (never in Final QA), else doing; peeak. moves a doing job under Revisions when the Frame.io check
+has comments on its newest upload. ai: the title or Ad Format has AI as a standalone capital word, or an AI ad format
+(AI Animation, AI Song Animation, AI-UGC, AI-Scene); those jobs go to the OPTIMUM PRIDE tab (PR-INTAKE-02 step 4, user
+2026-11-20).
 Live jobs come first, oldest first: by created when every row has it; else by the page id, whose first hex digits grow
 with time on Notion's newer pages (on 2026-11-20 their order matched each job's Strategy Start Date), then by the code
 number. Uploaded jobs follow, newest first: by Uploaded Date (Content Pipeline has one), else by the page id.
@@ -98,13 +99,17 @@ def job(board, r, ed):
     title = (val(r, "Concept Name", "title") or "").replace("\\", "").strip()
     status = val(r, "Status ", "Status Type", "Status", "status") or ""
     st, sg = status.lower(), stage.lower()
+    # Final QA is never new, whatever its Status says; In Review is "review", which peeak.'s per-minute Frame.io reads
+    # follow (friends' bug report, 2026-12-01: a finished job was built again, and no In Review job was read)
     kind = ("uploaded" if sg == "uploaded" else "revision" if "revision" in st or "revision" in sg
-            else "upload" if sg == "ready for upload" else "new" if st == "not started" else "doing")
+            else "upload" if sg == "ready for upload" else "review" if "in review" in st or "in review" in sg
+            else "new" if st == "not started" and sg != "final qa" else "doing")
     fmt = val(r, "Ad Format", "ad_format") or ""
     return {"code": (val(r, "Creative Code", "code") or "").strip() or code_of(title), "title": title,
             "url": val(r, "url"), "board": board, "stage": stage, "status": status or None,
             "priority": val(r, "Priority", "priority"), "created": val(r, "createdTime", "created"),
             "uploaded": val(r, "date:Uploaded Date:start", "uploaded"), "kind": kind,
+            "frame_link": val(r, "Frame Link", "frame_link"),   # (friends' bug report, 2026-12-01: no Frame.io reads)
             "ai": bool(AI_WORD.search(title) or AI_WORD.search(fmt))
                   or any(a in (title + " " + fmt).lower().replace("_", " ") for a in AI)}
 
@@ -181,15 +186,16 @@ def main():
     jobs += done[:max(0, keep)]
     updated = time.strftime("%Y-%m-%d %H:%M")
     try:
-        last = str(jload(WATCH).get("last_check") or "")[:16]
+        last = str(jload(WATCH).get("last_check") or "").replace("T", " ", 1)[:16]   # an ISO time too (2026-12-01)
         if STAMP.match(last) and last > updated:
             updated = last
     except (OSError, ValueError):
         pass
     out = {"source": "claude", "updated": updated, "editor": ed, "jobs": jobs}
-    counts = {k: sum(j["kind"] == k for j in jobs) for k in ("new", "doing", "revision", "upload", "uploaded")}
+    counts = {k: sum(j["kind"] == k for j in jobs) for k in ("new", "doing", "review", "revision", "upload", "uploaded")}
     line = (f"jobs.json: {len(jobs)} jobs for {ed['name']} (new {counts['new']}, working on {counts['doing']}, "
-            f"revisions {counts['revision']}, ready for upload {counts['upload']}, uploaded {counts['uploaded']}), "
+            f"in review {counts['review']}, revisions {counts['revision']}, ready for upload {counts['upload']}, "
+            f"uploaded {counts['uploaded']}), "
             f"updated {updated}")
     if cut:
         line += f"; more rows than one query returns on {', '.join(cut)}, list cut"

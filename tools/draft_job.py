@@ -28,12 +28,14 @@ Mechanical, by the cards:
 
 usage: draft_job.py <job folder> [--write] [--max-chars N] [--look-from <job folder>] [--print]
 """
-import glob, json, os, re, sys
+import json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 FPS = 30
-WORK = os.path.join(os.path.expanduser("~"), "Desktop", "MANLY WORKS", "GDRIVE CLIPS")
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "PEEAK"))
+import peeak_paths  # noqa: E402  (friends' bug report, 2026-12-01: the job root was the author's Desktop path)
+WORK = peeak_paths.work_root()
 
 try:
     from brain_settings import S
@@ -208,8 +210,8 @@ def reference_job(job, brief, look_from=None):
     if look_from:
         return os.path.join(look_from, "job.json"), "--look-from"
     me = os.path.normcase(os.path.normpath(job))
-    cands = [p for p in glob.glob(os.path.join(glob.escape(WORK), "*", "job.json"))
-             if os.path.normcase(os.path.dirname(p)) != me]
+    cands = [p for p in [os.path.join(d, "job.json") for d in peeak_paths.job_dirs()] if os.path.isfile(p)
+             and os.path.normcase(os.path.dirname(p)) != me]
     who = strategist_of(brief)
     same = []
     for p in cands:

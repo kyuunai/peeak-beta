@@ -7,7 +7,8 @@ and moves it where the job needs it. A headless build asks for it with POST /api
 
 Safety (it opens URLs in the user's signed-in browser, so it is the last line of defence; PR-ENGINE-02 step 1):
 - only a Drive file id (letters, digits, - and _, 20 or more);
-- the destination must sit inside a job's own work folder, Desktop\MANLY WORKS\GDRIVE CLIPS\<batch>_<code>;
+- the destination must sit inside a job's own work folder, <work root>\<batch>_<code> (peeak_paths.work_root(): on this PC
+  Desktop\MANLY WORKS\GDRIVE CLIPS; a friend's work_dir can hold the jobs one month folder down);
 - and that job must be claimed by peeak.'s engine (PEEAK\engine\claims\<code>.json): only a build peeak. started asks.
 Nothing else is opened, read or moved.
 """
@@ -41,19 +42,20 @@ def _board_job(code, batch):
 
 
 def _allowed(dest, extra=None):
-    """dest inside GDRIVE CLIPS\\<batch>_<code>\\..., and <code> claimed (by peeak.'s engine or a tab) or a real job on the
-    Notion boards for that batch. Returns the code or None."""
+    """dest inside <work root>\\<batch>_<code>\\... (or <work root>\\<month folder>\\<batch>_<code>\\...), and <code> claimed (by
+    peeak.'s engine or a tab) or a real job on the Notion boards for that batch. Returns the code or None."""
     d = os.path.normcase(os.path.abspath(dest))
-    w = os.path.normcase(os.path.abspath(WORK))
-    if not d.startswith(w + os.sep):
-        return None
-    job = d[len(w) + 1:].split(os.sep)[0]
-    m = re.search(r"^(.*?)_((?:cr|c)-\d+)$", job, re.I)
-    if not m:
-        return None
-    code = m.group(2).upper()
-    if os.path.isfile(os.path.join(CLAIMS, f"{code}.json")) or _board_job(code, m.group(1)):
-        return code
+    for root in dict.fromkeys((WORK, _paths.work_root())):     # the root now too: a changed work_dir needs no restart
+        w = os.path.normcase(os.path.abspath(root))
+        if not d.startswith(w + os.sep):
+            continue
+        # friends' bug report, 2026-12-01: work_dir with no GDRIVE CLIPS keeps its jobs in month folders (NOV WORK\<job>)
+        m = next((m for m in (re.search(r"^(.*?)_((?:cr|c)-\d+)$", p, re.I) for p in d[len(w) + 1:].split(os.sep)[:2]) if m), None)
+        if not m:
+            continue
+        code = m.group(2).upper()
+        if os.path.isfile(os.path.join(CLAIMS, f"{code}.json")) or _board_job(code, m.group(1)):
+            return code
     return None
 
 
@@ -155,7 +157,7 @@ def download(file_id, name, size=None, dest=None, timeout=1800, extra_roots=None
     if not name or name in (".", "..") or ":" in name or name.startswith("."):
         return {"ok": False, "error": "the file's name is needed (it's how peeak. finds it in Downloads)"}
     if not dest or not _allowed(dest if not os.path.splitext(dest)[1] else os.path.dirname(dest)):
-        return {"ok": False, "error": "the destination must be inside a job's folder (MANLY WORKS\\GDRIVE CLIPS\\<batch>_<code>) of a job on the Notion boards or a claimed one"}
+        return {"ok": False, "error": f"the destination must be inside a job's folder ({_paths.work_root()}\\<batch>_<code>) of a job on the Notion boards or a claimed one"}
     try:
         size = int(size) if size not in (None, "") else None
     except (TypeError, ValueError):

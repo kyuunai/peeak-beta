@@ -11,7 +11,8 @@ Sources (src):
           made with ffmpeg into cache\media_thumbs and cache\media_prev. Only ids from the list are fetched, and never with
           the Pics.io key (it stays with picsio_get.py, CO-ACCESS-01).
   lib     the B-roll library on PHAT BOI: MANLY CONTENTS\_LIBRARY_INDEX.csv (tagged, with good-ad use), the folder from
-          ~\.claude\manly-config.json library_dir, found by its drive label when the letter changes (peeak_media).
+          ~\.claude\manly-config.json library_dir, found by its drive label when the letter changes (peeak_paths); a
+          library with no _LIBRARY_INDEX.csv is listed by its file and folder names, like a folder.
   folder  peeak.'s Setup > Media folders other than the library: a folder's own _LIBRARY_INDEX.csv when it has one, else its
           files by file and folder names (peeak_media's index of that folder).
 Our rules over the lead's:
@@ -29,6 +30,7 @@ TOOLS = os.path.join(os.path.dirname(HERE), "tools")
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import peeak_media as PM          # noqa: E402
+import peeak_paths as PP          # noqa: E402
 
 PICS_CACHE = os.path.join(PM.CACHE, "picsio_broll_rows.json")
 PICS_TTL, PICS_RETRY, RECENT_TTL = 3600, 300, 600
@@ -100,12 +102,15 @@ def _tool(name):
 # ---------- the sources ----------
 def _pics_read():
     try:
-        rows, state = _tool("broll_suggest").picsio_rows(None)
+        bs = _tool("broll_suggest")
+        rows, state = bs.picsio_rows(None)
         if rows:
             ST["pics"] = rows
             PM.jsave(PICS_CACHE, {"at": time.time(), "state": state, "rows": rows})
         ST["pics_state"] = state if rows else state + (" (the last list is shown)" if ST["pics"] else "")
-        ST["pics_at"] = time.time() if rows else time.time() - PICS_TTL + PICS_RETRY    # a failed read is tried again in 5 min
+        tool = getattr(bs, "PICSIO_GET", None)
+        no_tool = bool(tool) and not os.path.isfile(tool)      # a kit without picsio_get.py: looked at again in an hour, not 5 min
+        ST["pics_at"] = time.time() if rows or no_tool else time.time() - PICS_TTL + PICS_RETRY    # a failed read is tried again in 5 min
     except Exception as e:
         ST["pics_state"], ST["pics_at"] = f"not reachable: {e.__class__.__name__}", time.time() - PICS_TTL + PICS_RETRY
     finally:
@@ -189,15 +194,29 @@ def _tagged(src, ref, line, x):
                 lid=m.group(1) if m else "", orig=os.path.basename((x.get("original_path") or "").replace("\\", "/")))
 
 
+def _named(src, ref, rel, line):
+    """A clip known by its file and folder names only (a folder with no _LIBRARY_INDEX.csv), or None for other creators' raw
+    takes."""
+    if "CREATOR RAW" in rel.upper():
+        return None
+    text = re.sub(r"[_\-.]+", " ", os.path.splitext(rel)[0].replace(os.sep, " "))
+    name = os.path.basename(rel)
+    m = PM.LIB_ID.search(name)
+    return _row(src, ref, name, os.path.dirname(rel), line, keywords=text, people=text.lower(),
+                source="ai" if re.search(r"\bai\b", text, re.I) else "folder", lid=m.group(1) if m else "")
+
+
 def _rows():
     """Every clip the bin can list, from every source (banned and recent are applied per search), built again only when
     a source changes."""
     lib = PM.library_root()
     pics, lrows = pics_rows(), (_csv(lib) if lib else None)
+    # friends' bug report, 2026-12-01: a library with no _LIBRARY_INDEX.csv added no clips at all; its files by name instead
+    lidx = PM.index_of(lib).get("index") if lib and lrows is None else None
     others = [(n, r) for n, r in enumerate(PM.roots()) if not lib or os.path.normcase(r) != os.path.normcase(lib)]
     per = [(n, r, _csv(r)) for n, r in others]
     per = [(n, r, c, None if c is not None else PM.index_of(r).get("index")) for n, r, c in per]
-    sig = (lib, id(lrows), id(pics), tuple((n, r, id(c), id(i)) for n, r, c, i in per))
+    sig = (lib, id(lrows), id(lidx), id(pics), tuple((n, r, id(c), id(i)) for n, r, c, i in per))
     if ST["sig"] == sig and ST["built"] is not None:
         return ST["built"]
     rows = []
@@ -212,6 +231,10 @@ def _rows():
         r = _tagged("lib", lambda p: "manly:" + p, lambda p: "LIB:" + p, x)
         if r:
             rows.append(r)
+    for rel, size, mt in (lidx or {}).get("files") or []:
+        r = _named("lib", "manly:" + rel, rel, "LIB:" + rel)
+        if r:
+            rows.append(r)
     for n, root, c, idx in per:
         if c is not None:
             for x in c:
@@ -220,14 +243,9 @@ def _rows():
                     rows.append(r)
             continue
         for rel, size, mt in (idx or {}).get("files") or []:
-            text = re.sub(r"[_\-.]+", " ", os.path.splitext(rel)[0].replace(os.sep, " "))
-            if "CREATOR RAW" in rel.upper():
-                continue
-            name = os.path.basename(rel)
-            m = PM.LIB_ID.search(name)
-            rows.append(_row("folder", f"lib:{n}|{rel}", name, os.path.dirname(rel), os.path.join(root, rel), keywords=text,
-                             people=text.lower(), source="ai" if re.search(r"\bai\b", text, re.I) else "folder",
-                             lid=m.group(1) if m else ""))
+            r = _named("folder", f"lib:{n}|{rel}", rel, os.path.join(root, rel))
+            if r:
+                rows.append(r)
     ST["built"], ST["sig"], ST["byref"] = rows, sig, {r["ref"]: r for r in rows}
     return rows
 
@@ -275,7 +293,8 @@ def search(q="", f=None, offset=0, limit=60, ai_job=False, main="picsio"):
     """{"ok", "total", "rows", "counts", "hidden", ...}: the best matches first, fresh clips before the ones the last jobs
     used; with no words, the main source first (Setup: B-roll mainly from), Pics.io by newest upload."""
     f, rows = f or {}, _rows()
-    ban, rec = _tool("broll_suggest").banned(), recent()
+    bs = _tool("broll_suggest")
+    ban, rec = bs.banned(), recent()
     raw = [w for w in re.findall(r"[a-z0-9]+", (q or "").lower()) if w not in STOP]
     srcs = {s for s in (f.get("src") or "").split(",") if s}
     counts, hidden, out = {"pics": 0, "lib": 0, "folder": 0}, {"banned": 0, "ai": 0}, []
@@ -309,9 +328,11 @@ def search(q="", f=None, offset=0, limit=60, ai_job=False, main="picsio"):
                  thumb="/api/library/thumb?ref=" + q_, preview="/api/library/preview?ref=" + q_)
         page.append(d)
     lib = PM.library_root()
+    state = [None if lib else "the B-roll library isn't reachable: " + PP.library_missing(),
+             (getattr(bs, "BAN_NOTE", None) or {}).get("note")]          # the reviewers' banned lists unreadable: say so
     return {"ok": True, "total": len(out), "rows": page, "counts": counts, "hidden": hidden, "used": sum(1 for t in out if t[2]),
             "pics": {"state": ST["pics_state"], "busy": ST["pics_busy"]}, "lib": lib,
-            "lib_state": None if lib else "the B-roll library isn't reachable: is the PHAT BOI drive plugged in?",
+            "lib_state": "; ".join(s for s in state if s) or None,
             "recent_known": ST["recent"] is not None, "ai_job": ai_job, "main": main}
 
 

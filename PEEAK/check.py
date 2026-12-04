@@ -3,12 +3,14 @@ r"""peeak.'s pre-restart check (2026-11-23, the foundation pass): run it before 
     "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" -X utf8 check.py          (from PEEAK\)
     ... check.py --no-server                                                          (skip the endpoint check)
 
-1. syntax of every peeak. Python file, and pyflakes (peeak.'s .venv has it): undefined names, broken imports, leftovers
-2. the tests in tests\ (engine settings and night window, pot steps, Ready to review, render pixels and reuse, page rules)
+1. syntax of every peeak. Python file, and pyflakes (peeak.'s .venv has it, else this Python's): undefined names, broken
+   imports, leftovers
+2. the tests in tests\ (engine settings and night window, pot steps, Ready to review, render pixels and reuse, page rules);
+   an installed kit has no tests\, so this part is skipped there
 3. when peeak. is running: every read-only endpoint answers without a server error, and how long each one takes
 Prints PASS or FAIL per part and exits 1 on any failure. Read-only: it changes nothing.
 """
-import ast, glob, json, os, subprocess, sys, time, unittest, urllib.request
+import ast, glob, importlib.util, json, os, subprocess, sys, time, unittest, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VENV_PY = os.path.join(HERE, ".venv", "Scripts", "python.exe")
@@ -31,17 +33,20 @@ def syntax():
         except SyntaxError as e:
             bad.append(f"{os.path.basename(f)}:{e.lineno}: {e.msg}")
     ok = part("syntax", not bad, "; ".join(bad) or f"{len(files)} files")
-    if os.path.exists(VENV_PY):
-        r = subprocess.run([VENV_PY, "-m", "pyflakes"] + [os.path.basename(f) for f in glob.glob(os.path.join(HERE, "*.py"))],
+    py = VENV_PY if os.path.exists(VENV_PY) else sys.executable if importlib.util.find_spec("pyflakes") else None
+    if py:
+        r = subprocess.run([py, "-m", "pyflakes"] + [os.path.basename(f) for f in glob.glob(os.path.join(HERE, "*.py"))],
                            cwd=HERE, capture_output=True, text=True)
         out = (r.stdout + r.stderr).strip()
         ok &= part("pyflakes", r.returncode == 0, out[-1500:] or "clean")
     else:
-        part("pyflakes", True, "skipped: no .venv")
+        part("pyflakes", True, "skipped: no .venv here and no pyflakes in this Python: pip install pyflakes adds it")
     return ok
 
 
 def tests():
+    if not os.path.isdir(os.path.join(HERE, "tests")):    # installed kits don't ship them (friends' bug report, 2026-12-01: it crashed here)
+        return part("tests", True, "skipped: no tests folder here, as in every installed kit")
     suite = unittest.defaultTestLoader.discover(os.path.join(HERE, "tests"), top_level_dir=HERE)
     res = unittest.TextTestRunner(verbosity=0, stream=open(os.devnull, "w")).run(suite)
     probs = [f"{t.id()}: {str(e).strip().splitlines()[-1]}" for t, e in res.failures + res.errors]

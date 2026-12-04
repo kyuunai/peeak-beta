@@ -32,7 +32,9 @@ step's file lands). Read-only except progress.json and HANDOVER.json.
 import glob, json, os, re, sys, time
 
 HOME = os.path.expanduser("~")
-WORK = os.path.join(HOME, "Desktop", "MANLY WORKS", "GDRIVE CLIPS")
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "PEEAK"))
+import peeak_paths  # noqa: E402  (friends' bug report, 2026-12-01: the job root was the author's Desktop path)
+WORK = peeak_paths.work_root()
 BETA = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREVIEWS = os.path.join(BETA, "PEEAK", "previews")
 CFG = os.path.join(HOME, "manly-config.json")
@@ -71,8 +73,8 @@ def resolve(arg):
     if os.path.isdir(arg):
         return os.path.abspath(arg)
     code = arg.upper()
-    found = [p for p in glob.glob(os.path.join(WORK, f"*_{code}")) if os.path.isdir(p)]
-    return max(found, key=os.path.getmtime) if found else None
+    found = [p for p in peeak_paths.job_dirs(code) if os.path.isdir(p)]     # newest first, month folders too
+    return found[0] if found else None
 
 
 def _mt(*paths):

@@ -202,7 +202,8 @@ def job_folder(idx):
         if found:
             break
     if not found:   # fall back on a studio report that names the project
-        for f in glob.glob(os.path.join(JOBS, "*", "_analysis", "studio", "**", "qc_report.json"), recursive=True):
+        # the root as it is now: a folder fixed in Setup counts without a restart (friends' bug reports, 2026-12-01)
+        for f in [f for j in _fresh_paths().job_dirs() for f in glob.glob(os.path.join(glob.escape(j), "_analysis", "studio", "**", "qc_report.json"), recursive=True)]:
             if (jload(f, {}) or {}).get("project") == name:
                 found = (jload(f, {}) or {}).get("job")
                 break
@@ -698,13 +699,20 @@ def run_tool(argv, timeout=None, job=None):
     return code, "\n".join(out), res
 
 
+_CAPCUT = globals().get("_CAPCUT") or {"seen": None}
+
+
 def capcut_running():
+    """Is CapCut open? When Windows can't tell (tasklist failed or timed out), the last answer stands, and with none it counts
+    as open, as peeak_engine._capcut_open does: a write while CapCut has the project open can be overwritten or corrupt it
+    (friends' bug reports, 2026-12-01: an error meant "closed")."""
     try:
         out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq CapCut.exe", "/NH"], capture_output=True, text=True, timeout=20,
                              creationflags=NOWIN).stdout
-        return "capcut.exe" in out.lower()
+        _CAPCUT["seen"] = "capcut.exe" in out.lower()
+        return _CAPCUT["seen"]
     except Exception:
-        return False
+        return True if _CAPCUT["seen"] is None else _CAPCUT["seen"]
 
 
 def job_view(j):
@@ -1100,6 +1108,9 @@ def libadd_job(j):
         if not j["job"]:
             raise RuntimeError("the job folder wasn't found, so the Pics.io clip has nowhere to go")
         j["stage"] = f"Getting {row['name']} from Pics.io into the job"
+        if not os.path.isfile(os.path.join(TOOLS, "picsio_get.py")):
+            raise RuntimeError("this kit has no tools\\picsio_get.py, so Pics.io clips can't be fetched here yet: use a clip "
+                               "from your media folders instead")
         code, out, _ = run_tool([os.path.join(TOOLS, "picsio_get.py"), row["pid"], os.path.join(j["job"], "B-roll", "pics")], timeout=900, job=j)
         line = next((x for x in reversed(out.splitlines()) if x.startswith("FILE ")), "")
         path = os.path.normpath(line[5:].strip()) if line else ""
@@ -2029,9 +2040,8 @@ def _scan_build_secs():
     if _ETA["scan"] and time.time() - _ETA["scan_at"] < 6 * 3600:
         return _ETA["scan"]
     import statistics
-    work = _fresh_paths().work_root()
     rows = []
-    for jd in glob.glob(os.path.join(glob.escape(work), "*")):
+    for jd in _fresh_paths().job_dirs():              # month folders too (friends' bug report, 2026-12-01)
         fs = []
         for sub in ("_analysis", "_edit"):
             for root, ds, files in os.walk(os.path.join(jd, sub)):
@@ -2877,6 +2887,8 @@ class H(BaseHTTPRequestHandler):
                 if act == "install":
                     with RUN_LOCK:
                         busy = [k for k, v in RUN.items() if isinstance(v, dict) and v.get("state") == "running"]
+                    busy += [f"Claude {w.get('what')}" + (f" for {w.get('job')}" if w.get("job") else "")
+                             for w in worker().running()]          # a Claude run too (friends' bug report, 2026-12-01)
                     if busy:
                         return self.send_json({"ok": False, "error": f"wait for the {busy[0]} to finish first"}, 409)
                     q_ = APP.get("quit")
@@ -2986,7 +2998,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(worker().switch_account())
             if u.path == "/api/engine/sync":      # sync Notion now (no waiting for the minute)
                 return self.send_json(engine().sync(start_screen(), force=True))
-            if u.path in ("/api/ai/quote", "/api/ai/approve", "/api/ai/go", "/api/ai/decline", "/api/ai/folder"):   # AI jobs (peeak_ai.py)
+            if u.path in ("/api/ai/quote", "/api/ai/approve", "/api/ai/go", "/api/ai/finished", "/api/ai/decline", "/api/ai/folder"):   # AI jobs (peeak_ai.py)
                 ai, s = _fresh("peeak_ai"), engine().settings()
                 if u.path == "/api/ai/quote":
                     code = str(body.get("code") or "").strip().upper()
@@ -3007,6 +3019,8 @@ class H(BaseHTTPRequestHandler):
                     return self.send_json(ai.approve(key, body.get("cap"), s))
                 if u.path == "/api/ai/go":
                     return self.send_json(ai.go_on(key, s))
+                if u.path == "/api/ai/finished":   # the job's own Claude tab finished it: its FULL videos are the result
+                    return self.send_json(ai.finished(key))
                 if u.path == "/api/ai/decline":
                     return self.send_json(ai.decline(key))
                 f = ai.folder_of(key)
@@ -3110,6 +3124,8 @@ class H(BaseHTTPRequestHandler):
                 q_ = APP.get("quit")
                 if not q_:
                     return self.send_json({"ok": False, "error": "only the peeak. app can restart itself"}, 409)
+                if busy:                             # forced: Claude's runs stop with what they started, never left orphaned
+                    worker().stop_all()
                 APP["restarting"] = True             # the app stops reloading the server from here on
                 lnk = os.path.join(HOME, "Desktop", "peeak..lnk")
                 target = lnk if os.path.isfile(lnk) else os.path.join(HERE, "peeak_app.py")

@@ -27,6 +27,11 @@ def _ai_items(ai):
     for j in ai or []:
         st, code, q = j.get("state"), j.get("code"), j.get("quote") or {}
         base = {"code": code, "ai_key": j.get("key")}
+        if j.get("in_tab") and st != "done":   # the job's own tab is finishing it (CR-108, 2026-11-28): no Go on here meanwhile
+            working.append(dict(base, id=f"ai|{j['key']}|tab", icon="🤖", title=f"AI · {code}",
+                                text=f"Being finished in {j['in_tab']}: peeak. waits, and shows it done when the tab hands over its videos",
+                                actions=[{"label": "Open folder", "do": "ai_folder"}] if j.get("folder") or q.get("folder") else []))
+            continue
         if st == "quoted":
             cr, bal = q.get("credits"), q.get("balance")
             redo = q.get("redo_credits") or 0
@@ -63,7 +68,9 @@ def _ai_items(ai):
                                 actions=[{"label": "Open folder", "do": "ai_folder"}] if st != "quoting" else []))
         elif st == "done":
             ready.append(dict(base, id=f"ai|{j['key']}|done|{j.get('updated')}", icon="🎬", title=f"{code} · AI video ready", dismiss=True,
-                              text=f"{len(j.get('files') or [])} video(s) in its FULL folder · spent about {j.get('spent') or 0:g} credits",
+                              text=f"{len(j.get('files') or [])} video(s) in its FULL folder"
+                                   + (" · finished in its own Claude tab · peeak.'s own runs spent about" if j.get("finished_in") == "tab" else " · spent about")
+                                   + f" {j.get('spent') or 0:g} credits",
                               actions=[{"label": "Open folder", "do": "ai_folder"}]))
     return needs, ready, working
 
@@ -169,6 +176,10 @@ def build(status, questions, jobs, runs, cooking, feed, night=None, ai=None, sto
                         "checklist": it.get("checklist") or [], "kind": it.get("kind"), "actions": [{"label": "Open", "do": "open", "project": it["project"]}] if it.get("project") else []})
 
     an, ar, aw = _ai_items(ai)
+    aq = [j for j in s.get("ai_queue") or [] if isinstance(j, dict) and j.get("code")]
+    aw += [{"id": f"aiq|{j['code']}", "icon": "⏳", "title": f"AI · {j['code']}", "actions": [],
+            "text": f"Queued, {n} of {len(aq)}: its free quote starts by itself when the AI job before it is through (Setup ▸ AI jobs at once)"}
+           for n, j in enumerate(aq, 1)]
     needs += an
     ready += ar
     working += aw

@@ -34,6 +34,8 @@ DEFAULTS = {"fast_revisions": True, "chrome_profile": "Default", "notes_settle_s
             "ai_max_jobs": 1,       # AI jobs running at once in peeak., 1-10 (Setup ▸ AI jobs, user 2026-11-27)
             "ai_auto_approve": False,   # approve each new AI quote at its own cap, no click (Setup ▸ AI jobs, user 2026-11-28)
             "ai_auto_at": "",       # when that switch last went on: only quotes made after it are approved by themselves
+            "review_url": "",       # Manly Review (the lead's pre-check of finished ads, 2026-12-04): this PC's link, https only
+            "ai_queue": [],         # AI jobs waiting for their free quote, oldest first: [{code, title, url}] (ai_queue_tick)
             "cache_cleanup": True, "cache_keep_days": 7,   # peeak_cache.py: unused proxies and frames go after N days
             "engine_start": True,   # Start job builds in peeak.'s own workers (no Claude tab); False = the old request to the tab
             "learn": True,
@@ -62,18 +64,25 @@ def jsave(p, obj):
     # one temp file per writer (2026-11-24: two threads sharing "<file>.tmp" could cut each other's file short, a reader then
     # saw a broken engine record, took it as empty, and the next save wiped builds, preps and notes rounds)
     tmp = f"{p}.{os.getpid()}.{_th.get_ident()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False, indent=1)
-        f.flush()
-        os.fsync(f.fileno())               # on disk before it replaces the old file: a power cut can't leave it half written
-    for i in range(40):
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())           # on disk before it replaces the old file: a power cut can't leave it half written
+        for i in range(40):
+            try:
+                os.replace(tmp, p)
+                break
+            except PermissionError:
+                if i == 39:
+                    raise
+                time.sleep(0.05)
+    except BaseException:                  # a failed save takes its temp file away (friends' bug report, 2026-12-01)
         try:
-            os.replace(tmp, p)
-            break
-        except PermissionError:
-            if i == 39:
-                raise
-            time.sleep(0.05)
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     if p == STATE and time.time() - _BAK["t"] > BAK_EVERY_S:
         _BAK["t"] = time.time()            # a copy at most once a minute: what a broken record comes back from
         try:
@@ -122,6 +131,8 @@ def settings():
         s["max_jobs"] = DEFAULTS["max_jobs"]
     if s["upload_mode"] not in ("manual", "auto"):
         s["upload_mode"] = "manual"
+    ru = str(s.get("review_url") or "").strip()
+    s["review_url"] = ru if re.match(r"^https://[\w.-]+(:\d+)?(/\S*)?$", ru) else ""
     dd = str(s.get("downloads_dir") or "").strip()
     s["downloads_dir"] = dd if dd and os.path.isabs(dd) else ""
     s["test_codes"] = [str(c).strip().upper() for c in (s.get("test_codes") if isinstance(s.get("test_codes"), list) else [])
@@ -599,26 +610,43 @@ FIO_WATCH = os.path.join(os.path.expanduser("~"), ".claude", "manly-frameio-watc
 FIO_EVERY_S = 60                  # while a revision waits, its share is read again every minute (was 2.5; the user,
                                   # 2026-11-25: "no more hourly checks ... as fast as possible")
 _FIO = globals().get("_FIO", {"last": {}})
-_FIO.setdefault("busy", set())            # the share links being read now: up to the reader's slots at once (2026-11-26: was one)
+_FIO.setdefault("busy", {})              # {share link: when its read took the slot}: up to the reader's slots at once
+if not isinstance(_FIO["busy"], dict):     # a set before 2026-11-28 (it survives the in-place reload)
+    _FIO["busy"] = {k: time.time() for k in _FIO["busy"]}
 _FIO_LOCK = globals().get("_FIO_LOCK") or _th.Lock()
+FIO_SLOT_MAX_S = 1200   # a read holding its slot longer never came back (the app itself gives up at 18 min, peeak_app.FIO_READ_MAX_S)
 
 
 def _fio_slot(reader, link):
-    """Take a reader slot for this share, or False: never the same share twice, never more reads than the app's reader runs
-    at once (peeak_app.frameio_read.slots; 1 for an app started before 2026-11-26). The pollers ask in priority order each
-    beat (a waiting revision's comments, then a posted video, then In Review shares), so a slow share holds one slot only."""
+    """Take a reader slot for this share: its start time, or False. Never the same share twice, never more reads than the
+    app's reader runs at once (peeak_app.frameio_read.slots; 1 for an app started before 2026-11-26). The pollers ask in
+    priority order each beat (a waiting revision's comments, then a posted video, then In Review shares). A slot held past
+    FIO_SLOT_MAX_S is freed, with one ping (Clip jobs tab, 2026-11-28: two reads that never came back stopped every read
+    from 21:14 to 21:50, and CR-053's comments came in late)."""
+    stuck = []
     with _FIO_LOCK:
-        busy = _FIO["busy"]
-        if link in busy or len(busy) >= int(getattr(reader, "slots", 1) or 1):
-            return False
-        busy.add(link)
-        _FIO["since"] = now()
-        return True
+        busy, t = _FIO["busy"], time.time()
+        for k, since in list(busy.items()):
+            if t - since > FIO_SLOT_MAX_S:
+                busy.pop(k, None)
+                stuck.append((k, since))
+        took = not (link in busy or len(busy) >= int(getattr(reader, "slots", 1) or 1))
+        if took:
+            busy[link] = t
+            _FIO["since"] = now()
+    for k, since in stuck:
+        at = time.strftime("%H:%M", time.localtime(since))
+        _health("frameio", False, f"the reader got stuck on {k} (since {at}): its slot is free again")
+        _ping("Frame.io reader stuck", f"A Frame.io read hasn't come back since {at} ({k}): it's skipped and the other shares "
+              "are read again. If this keeps happening, restart peeak.", "warn")
+    return t if took else False
 
 
-def _fio_done(link):
+def _fio_done(link, t=None):
+    """t: the start time _fio_slot gave. A read freed as stuck that comes back late doesn't free a newer read of the same share."""
     with _FIO_LOCK:
-        _FIO["busy"].discard(link)
+        if t is None or _FIO["busy"].get(link) == t:
+            _FIO["busy"].pop(link, None)
 
 
 def count_comments(assets):
@@ -679,7 +707,7 @@ def fio_watch(watch_path=FIO_WATCH):
     return dict(w, jobs=jobs)
 
 
-def _read_share(reader, key, link, title):
+def _read_share(reader, key, link, title, t=None):
     try:
         res = reader(link) or {}
         if res.get("error"):
@@ -714,7 +742,7 @@ def _read_share(reader, key, link, title):
             _ping(f"{stuck}: can't read its Frame.io share", f"For 30 min peeak. couldn't read the share ({str(e)[:120]}). The round "
                   "goes on by the quiet wait alone; check the share link in Notion.", "warn")
     finally:
-        _fio_done(link)
+        _fio_done(link, t)
 
 
 # ---------- always in sync (user, 2026-11-24: "automatically sync Peak to everything. No lapses ... once frame.io gets an
@@ -774,10 +802,11 @@ def poll_posted(pj, reader):
             continue
         if time.time() - _POSTED["last"].get(code, 0) < POSTED_EVERY_S or not _built(code):
             continue
-        if not _fio_slot(reader, link):
+        t = _fio_slot(reader, link)
+        if not t:
             return
         _POSTED["last"][code] = time.time()
-        _th.Thread(target=_read_posted, args=(reader, code, link, j.get("title")), name="frameio-posted", daemon=True).start()
+        _th.Thread(target=_read_posted, args=(reader, code, link, j.get("title"), t), name="frameio-posted", daemon=True).start()
         return
 
 
@@ -805,7 +834,8 @@ def poll_review(pj, reader):
     if not due:
         return
     last, code, link, title = min(due)
-    if not _fio_slot(reader, link):
+    t = _fio_slot(reader, link)
+    if not t:
         return
     _REVIEW["last"][code] = time.time()
 
@@ -823,11 +853,11 @@ def poll_review(pj, reader):
             _RT.setdefault("review_read_errors", {})[code] = f"{e.__class__.__name__}: {e}"[:160]
             _health("frameio", False, f"{code}: {e.__class__.__name__}: {e}")
         finally:
-            _fio_done(link)
+            _fio_done(link, t)
     _th.Thread(target=go, name="frameio-review", daemon=True).start()
 
 
-def _read_posted(reader, code, link, title):
+def _read_posted(reader, code, link, title, t=None):
     try:
         res = reader(link) or {}
         if res.get("error"):
@@ -841,7 +871,7 @@ def _read_posted(reader, code, link, title):
         _RT["posted_error"] = f"{code}: {e}"[:200]
         _health("frameio", False, f"{code}: {e}")
     finally:
-        _fio_done(link)
+        _fio_done(link, t)
 
 
 def seen_posted(code, title=None, names=()):
@@ -885,10 +915,11 @@ def poll_comments(pj, reader):
         link = r.get("frame_link") or links.get(r.get("code"))
         if not link or time.time() - _FIO["last"].get(key, 0) < FIO_EVERY_S:
             continue
-        if not _fio_slot(reader, link):
+        t = _fio_slot(reader, link)
+        if not t:
             continue
         _FIO["last"][key] = time.time()
-        _th.Thread(target=_read_share, args=(reader, key, link, r.get("title")), name="frameio-read", daemon=True).start()
+        _th.Thread(target=_read_share, args=(reader, key, link, r.get("title"), t), name="frameio-read", daemon=True).start()
 
 
 # ---------- the revision worker (PR-ENGINE-01: V1 in place, no questions) ----------
@@ -973,8 +1004,7 @@ def _result_file(code, since=None):
     """<job>\\_analysis\\studio\\R<n>_engine\\engine_result.json (PR-ENGINE-01 step 6), the newest one written after the
     round began."""
     import glob
-    work = _paths().work_root()
-    files = glob.glob(os.path.join(work, f"*_{code}", "_analysis", "studio", "R*_engine", "engine_result.json"))
+    files = [f for d in _paths().job_dirs(code) for f in glob.glob(os.path.join(d, "_analysis", "studio", "R*_engine", "engine_result.json"))]
     files = [f for f in files if not since or os.path.getmtime(f) >= float(since)]
     if not files:
         return None
@@ -1002,6 +1032,7 @@ def _run_revision(key, r):
                                       wait=int(settings()["revision_wait_min"]), port=_port(), stock=stock_text(code),
                                       standing=_standing(code, r.get("title")), answer=_answer_text(r), prep=_prep_text(r),
                                       brief=_brief_text(code, r.get("title"))) + _retry_text(r.get("auto_retries"), r.get("last_stop"))
+                    + _where(code, r.get("title"))
                     + _fast()[0],
                     what="revision", job=code, timeout=3 * 3600, on_line=on, extra=["--permission-mode", "auto"], finish="ENGINE_RESULT",
                     model=_fast()[1] or ("sonnet" if r.get("prep_all_quick") and not r.get("answer") else None), env=_fast()[2])
@@ -1193,6 +1224,8 @@ def _qa_note(out):
     bits = []
     if str(out.get("qa") or "").upper() == "FAIL":
         bits.append("the final QA still FAILS")
+    elif str(out.get("qa") or "").upper() == "NOT RUN":   # nothing was built in this run (friends' bug reports, 2026-12-01)
+        bits.append("no final QA ran in this build")
     if left:
         bits.append(f"{len(left)} change{'s' if len(left) != 1 else ''} left open: " + "; ".join(x[:80] for x in left[:3])
                     + (" …" if len(left) > 3 else ""))
@@ -1284,7 +1317,7 @@ send the B-roll beats listed in <job>\\_analysis\\DRAFT.md to /api/shortlist in 
 At the very end print exactly one line (the same JSON you save as <job>\\_analysis\\studio\\engine_build.json):
 ENGINE_RESULT {{"ok": true|false, "project": "<CapCut project name>", "needs_you": "<reason>" or null, "options": ["2-4 short answers the user can tap, when needs_you"],
 "decided": [{{"what": "...", "why": "...", "from": "..."}}], "rounds": <strategist reviews made>, "hooks": ["H1", ...],
-"qa": "PASS" | "FAIL", "open": ["MUSTs or FAILs still open"]}}"""
+"qa": "PASS" | "FAIL" | "NOT RUN" (no QA ran in this run), "open": ["MUSTs or FAILs still open"]}}"""
 BRIEF_DIR = os.path.join(HERE, "cache", "briefs")
 
 
@@ -1785,13 +1818,28 @@ def _hold_for_retry(project, ids, why):
     return [n["id"] for n in left]
 
 
+def _job_title(jobs, code, project):
+    """The Notion title of the job a project belongs to. Two live jobs can share a code (friends' bug reports, 2026-12-01:
+    CR-036 in Batch 44 and Batch 48), and the title picks the strategist's checklist: the job whose name starts the way the
+    project's does ("Batch 48_CR-036 ..."), else the only one with that code, else the project's own name."""
+    same = [j for j in jobs if j.get("code") == code and j.get("title")]
+    head = lambda s: re.sub(r"[\s_]+", " ", str(s or "")[:str(s or "").find(code) + len(code)]).strip().lower() if code in str(s or "") else ""
+    want = head(project)
+    for j in same:
+        if want and head(j["title"]) == want:
+            return j["title"]
+    if len(same) == 1 and want in ("", code.lower()):   # a project named without its batch: the one job with that code
+        return same[0]["title"]
+    return project                         # never another batch's job (its strategist's checklist would be wrong)
+
+
 def _run_notes(key, code, project, notes, run=None):
     try:
         if run is None:
             import peeak_worker as W
             run = W.run
         jobs = (jload(os.path.join(HERE, "jobs.json"), {}) or {}).get("jobs") or []
-        title = next((j.get("title") for j in jobs if j.get("code") == code), None) or project
+        title = _job_title(jobs, code, project)
         lines = "\n".join(f"- id {n['id']} · {n.get('timeline')} {n.get('tc')}" + (f"-{n['end_tc']}" if n.get("end_tc") else "")
                           + f": {n.get('text')}" for n in notes)
         _mem(code, "note", f"Started on the user's {len(notes)} sent note(s) on {project}", title)
@@ -1806,7 +1854,7 @@ def _run_notes(key, code, project, notes, run=None):
         fresh = time.time() - float(rec.get("t") or 0) < 6 * 3600
         res = run(NOTES_PROMPT.format(project=project, code=code, title=title, notes=lines, port=_port(), brief=_brief_text(code, title),
                                       standing=_standing(code, title))
-                  + (_retry_text(rec.get("n"), rec.get("why")) if fresh else "") + _fast()[0],
+                  + (_retry_text(rec.get("n"), rec.get("why")) if fresh else "") + _where(code, title) + _fast()[0],
                   what="notes", job=code, timeout=3 * 3600, on_line=on, extra=["--permission-mode", "auto"], finish="ENGINE_RESULT",
                   model=_fast()[1], env=_fast()[2])
         txt, out = res.get("text") or "", None
@@ -2024,9 +2072,8 @@ def _set_build(key, **kw):
 
 
 def _build_result_file(code, since):
-    import glob
-    work = _paths().work_root()
-    files = [f for f in glob.glob(os.path.join(work, f"*_{code}", "_analysis", "studio", "engine_build.json")) if os.path.getmtime(f) >= since]
+    files = [f for d in _paths().job_dirs(code) for f in [os.path.join(d, "_analysis", "studio", "engine_build.json")]
+             if os.path.isfile(f) and os.path.getmtime(f) >= since]
     return jload(max(files, key=os.path.getmtime), None) if files else None
 
 
@@ -2047,6 +2094,7 @@ def _run_build(key, job):
         res = W.run(BUILD_PROMPT.format(code=code, title=job.get("title"), url=job.get("url"), port=_port(), stock=stock_text(code),
                                         standing=_standing(code, job.get("title")), answer=_answer_text((_state().get("builds") or {}).get(key) or {}),
                                         brief=_brief_text(code, job.get("title")))
+                    + _where(code, job.get("title"))
                     + _retry_text(((_state().get("builds") or {}).get(key) or {}).get("auto_retries"),
                                   ((_state().get("builds") or {}).get(key) or {}).get("last_stop")),
                     what="build", job=code, timeout=6 * 3600, on_line=on, extra=["--permission-mode", "auto"], finish="ENGINE_RESULT")
@@ -2130,10 +2178,28 @@ def night_id(s=None, t=None):
 
 
 def _job_dir(code):
-    import glob
-    work = _paths().work_root()
-    hits = [d for d in glob.glob(os.path.join(work, f"*_{code}")) if os.path.isdir(d)]
-    return max(hits, key=os.path.getmtime) if hits else None
+    """The newest "*_<code>" job folder, at the top of the jobs' root or one month folder down (friends' bug report, 2026-12-01)."""
+    hits = [d for d in _paths().job_dirs(code) if os.path.isdir(d)]
+    return hits[0] if hits else None
+
+
+def _job_path(code, title):
+    """Where this job's folder is (or goes) on this PC."""
+    d = _batch_folder(code, title)
+    if d:
+        return d
+    m = re.match(r"\s*(Batch\s*\d+)_", str(title or ""), re.I)
+    return _paths().job_folder(m.group(1), code) if m else os.path.join(_paths().work_root(), f"<batch>_{code}")
+
+
+def _where(code, title):
+    """A line for every Claude run: this PC's job folder. BETA 0.05's folder.work is the author's Desktop path; a friend's jobs sit
+    under Setup's work folder, often in month folders (friends' bug report, 2026-12-01)."""
+    try:
+        return (f"\nJob folder on this PC: {_job_path(code, title)} (use it wherever BETA 0.05 says folder.work; this PC's job "
+                f"folders live under {_paths().work_root()}).")
+    except Exception:
+        return ""
 
 
 def prepped(code):
@@ -2164,7 +2230,7 @@ def night_view(s=None, pj=None):
         st |= set(started_codes(pj)) if pj else set()       # started in a Claude tab: not waiting for the night
     except Exception:
         pass
-    waiting = [j for j in jobs if j.get("kind") == "new" and not j.get("ai") and j.get("code") and j["code"] not in st and not claimed(j["code"])]
+    waiting = [j for j in jobs if _is_new(j) and not j.get("ai") and j.get("code") and j["code"] not in st and not claimed(j["code"])]
     nf = jload(NIGHT_FILE, {}) or {}
     return {"on": s.get("overnight"), "now": nid, "from": s["night_from"], "to": s["night_to"], "max": s["night_max_jobs"], "cap": s["night_cap"],
             "started": [b.get("code") for b in builds if nid and b.get("night") == nid],
@@ -2245,6 +2311,38 @@ def _job_tab(pj, job):
         pass
 
 
+def ai_queue_tick():
+    """AI jobs waiting for their free quote (user 2026-11-28: "start all jobs in peeak. for now", then "One at a time"): the
+    next one's quote starts as soon as Setup's AI jobs at once allows (peeak_ai's guard), oldest first, one per beat. A job
+    that already has an AI run (anything but declined) leaves the queue untouched: a new quote would wipe its state."""
+    s = settings()
+    q = [j for j in (s.get("ai_queue") or []) if isinstance(j, dict) and j.get("code")]
+    if not q or not s.get("ai_jobs") or s.get("paused"):
+        return
+    import peeak_ai as ai
+    if ai._guard(s):
+        return                             # another AI job holds the slot
+    job, rest = q[0], q[1:]
+    cur = (ai.state().get("jobs") or {}).get(job["code"]) or {}
+    redo = cur.get("state") == "failed" and not (cur.get("approved") or "refs" in cur or "video" in cur)   # only its quote failed
+    if cur.get("state") not in (None, "declined") and not redo:
+        set_settings({"ai_queue": rest})
+        return
+    res = ai.quote({k: job.get(k) for k in ("code", "title", "url")}, s)
+    if not res.get("ok") and ("at once" in str(res.get("error")) or "one at a time" in str(res.get("error"))):
+        return                             # the slot went to another job in between: next beat
+    set_settings({"ai_queue": rest})
+    if res.get("ok"):
+        try:                               # its own Claude tab too, as Get a quote does (job_tab)
+            import peeak_jobs as pj
+            pj.request("job_tab", dict(job, ai=True))
+        except Exception:
+            pass
+    _ping(f"{'Quote started' if res.get('ok') else 'Quote not started'} · {job['code']}",
+          "The next AI job in the queue: its free quote is being made." if res.get("ok") else str(res.get("error"))[:200],
+          "start" if res.get("ok") else "warn")
+
+
 def ai_auto_tick():
     """Setup ▸ AI jobs ▸ Approve AI quotes by themselves (user 2026-11-28: "automatically approve any and all ai jobs
     disregarding the cost ... just tell the amount so at least we have a basis"): a quote made since the switch went on is
@@ -2258,6 +2356,12 @@ def ai_auto_tick():
     for key, j in sorted((ai.state().get("jobs") or {}).items(), key=lambda kv: str(kv[1].get("ended") or "")):
         q, c = j.get("quote") or {}, ai._num((j.get("quote") or {}).get("credits"))
         if j.get("state") != "quoted" or not c or str(j.get("ended") or j.get("updated") or "") < s["ai_auto_at"]:
+            continue
+        if q.get("open_points"):           # points for the user to decide (CR-050, 2026-11-28: a minors-rule question): never by itself
+            if not j.get("auto_skipped"):
+                ai._set(key, auto_skipped=now())
+                _ping(f"Quote needs you · {j.get('code') or key}", "Not approved by itself: it has open points to decide first. "
+                      + str(q["open_points"])[:300], "warn")
             continue
         cap = ai.suggested_cap(q)
         if ai.approve(key, cap, s).get("ok"):
@@ -2320,7 +2424,7 @@ def builds_run(pj):
     nxt = 0 if nid else float(s.get("test_next_after") or 0)
     seen = {k: v.get("first_seen") for k, v in (history().get("jobs") or {}).items()} if nxt else {}
     order = (lambda j: (not prepped(j["code"]), j.get("created") or "")) if nid else (lambda j: j.get("created") or "")
-    for j in sorted((j for j in jobs if j.get("kind") == "new" and not j.get("ai") and j.get("code")), key=order):
+    for j in sorted((j for j in jobs if _is_new(j) and not j.get("ai") and j.get("code")), key=order):
         key, code = jkey(j), j["code"]
         if tc and code.upper() not in tc and not nxt:
             continue
@@ -2333,6 +2437,8 @@ def builds_run(pj):
                 continue
         b = builds.get(key) or {}
         if b.get("state") in ("working", "done", "failed", "cancelled") or b.get("manual") or claimed(code) or code in started:
+            continue
+        if _made_before(j):                # built by hand before peeak. knew it (friends' bug reports, 2026-12-01: CR-008)
             continue
         if _intake_running(code) or code in _codes_busy():   # its prep or a notes round is on it: two writers (review 2026-11-25)
             continue
@@ -2356,6 +2462,34 @@ def builds_run(pj):
             return
         if nid and sum(1 for b in _state().get("builds", {}).values() if b.get("night") == nid) >= s["night_cap"]:
             return
+
+
+MADE_STAGES = ("final qa", "ready for upload", "uploaded", "delivered", "done")
+
+
+def _is_new(j):
+    """A job to prep or build: kind "new", and its Notion stage isn't one where the ad is already made (friends' bug reports,
+    2026-12-01: CR-008 in Final QA with Status "Not started" was built again; a jobs.json from before 1.0.24 still says "new")."""
+    return j.get("kind") == "new" and not any(x in str(j.get("stage") or "").lower() for x in MADE_STAGES)
+
+
+def _made_before(job):
+    """A CapCut project or a peeak. preview for this job (its batch and code) already exists: someone built it, so an automatic
+    build would only make a second copy (CR-008 was built again although v3 had three revision rounds)."""
+    title, code = str(job.get("title") or ""), str(job.get("code") or "")
+    if code not in title:
+        return False
+    head = re.sub(r"[\s_]+", " ", title[:title.find(code) + len(code)]).strip().lower()
+    roots = [os.path.join(HERE, "previews"),
+             os.path.join(os.environ.get("LOCALAPPDATA", ""), "CapCut", "User Data", "Projects", "com.lveditor.draft")]
+    for root in roots:
+        try:
+            names = os.listdir(root)
+        except OSError:
+            continue
+        if any(re.sub(r"[\s_]+", " ", n).strip().lower().startswith(head) for n in names):
+            return True
+    return False
 
 
 def queue_build(job):
@@ -2443,6 +2577,29 @@ VIEWS = [("Creator Program Pipeline", "Ready for Editing", "<Notion id>"),
          # seen, a Ready for Upload or Uploaded job is kept (the views below don't hold every older one)
          ("Content Pipeline", "Uploaded", "<Notion id>"),
          ("Content Pipeline", "Delivered this week", "<Notion id>")]
+VIEW_RE = re.compile(r"^view://[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$")
+VIEWS_CFG = os.path.join(os.path.expanduser("~"), ".claude", "manly-config.json")   # "notion_views" (outside AppData: see job_views)
+NO_VIEWS = ("Notion's job views aren't set up on this PC yet: in Claude, type set up peeak (it finds your boards' views "
+            "with the Notion connector)")
+
+
+def job_views():
+    """[(board, view, url)]: the views a read asks for. The installed kit ships without the boards' links (friends' bug reports,
+    2026-12-01: every view was "<Notion id>", so no read ever worked), so "set up peeak" finds each PC's with the Notion
+    connector and saves them as "notion_views" in ~\\.claude\\manly-config.json, which a Claude tab and peeak. both see
+    (a tab of the Claude app writes AppData into the app's private copy). This PC's own VIEWS win when they are real links."""
+    own = [v for v in VIEWS if VIEW_RE.match(str(v[2]))]
+    if own:
+        return own
+    cfg = (jload(VIEWS_CFG, {}) or {}).get("notion_views") or []
+    return [(str(v.get("board") or ""), str(v.get("view") or ""), v["url"]) for v in cfg
+            if isinstance(v, dict) and VIEW_RE.match(str(v.get("url") or ""))]
+
+
+class NotionRefused(RuntimeError):
+    """Notion answered, and the answer is an error: asking again through Claude can't help, so the read stops here."""
+
+
 NOTION_PROMPT = """You are peeak.'s job-list fetcher. Use ONLY the Notion query tool (notion-query-data-sources), read-only.
 Make exactly these {n} calls, each with exactly the input given (you may make them all at once), and nothing else:
 {queries}
@@ -2518,9 +2675,11 @@ def _worker_read(pj):
     # fetches exactly the queries peeak. lists (the query tool alone: it can never write to Notion, never use rows/SQL);
     # peeak. reads every raw answer (inline, or the file a big answer is saved to), keeps the editor's rows, and asks for
     # the next pages itself (a big answer's next_cursor is in its saved file, which the model doesn't open).
-    board_of = {u: b for b, v, u in VIEWS}
+    board_of = {u: b for b, v, u in job_views()}
+    if not board_of:
+        raise NotionRefused(NO_VIEWS)
     todo = [(u, None) for u in board_of]
-    done_views, rows, seen, secs, cost, rounds = set(), [], set(), 0.0, 0.0, 0
+    done_views, rows, seen, secs, cost, rounds, refused = set(), [], set(), 0.0, 0.0, 0, {}
     direct, r = _notion_direct(), {}
     while todo and rounds < 12:
         rounds += 1
@@ -2536,8 +2695,12 @@ def _worker_read(pj):
                     answers.append((f"d{rounds}.{i}", txt))
                 secs += time.time() - t0
                 r = {"secs": round(time.time() - t0, 1)}
-            except Exception as e:         # this read goes on through Claude; the next one tries the direct way again
-                _RT["notion_direct_error"] = f"{now()} {e}"[:300]
+            except Exception as e:
+                _RT["notion_direct_error"] = f"{now()} {e}"[:1000]
+                # only a sign-in that ended can go better through Claude's own connector; a refused view or a dropped
+                # network can't (friends' bug reports, 2026-12-01: 794 Claude runs a day after a 400 on every read)
+                if not isinstance(e, getattr(direct, "NotConnected", ())):
+                    raise NotionRefused(f"Notion: {e}")
                 _health("notion", False, f"direct read failed, Claude read instead: {e}")
                 direct, calls, answers = None, {}, []
         if not direct:
@@ -2559,6 +2722,11 @@ def _worker_read(pj):
             except Exception:
                 continue
             got.add((view, cur))
+            # a view's answer has its rows and says whether more follow; anything else is Notion's error, never a complete
+            # empty view (friends' bug reports, 2026-12-01: {"name": "APIResponseError", ...} counted as complete)
+            if not isinstance(d, dict) or not isinstance(d.get("results"), list) or "has_more" not in d:
+                refused[view] = str(txt)[:600]
+                continue
             if d.get("has_more") and d.get("next_cursor"):
                 todo.append((view, d["next_cursor"]))
             elif not d.get("has_more"):
@@ -2571,6 +2739,11 @@ def _worker_read(pj):
                     continue
                 seen.add(u)
                 rows.append((board_of[view], row))
+        if refused:                        # Notion refused a view: asking again won't change its answer
+            v, why = next(iter(refused.items()))
+            raise NotionRefused(f"Notion refused the {board_of[v]} view ({v}): {why}")
+        if not got:                        # a whole round with no answer at all: stop, the back-off decides when to try again
+            break
         todo += [q for q in asked if q not in got and q[0] not in done_views]      # asked but not answered: once more
         todo = list(dict.fromkeys(todo))
     return _jobs_from(pj, ed, board_of, done_views, rows, secs, cost, rounds, r, "notion-mcp" if direct else "peeak-worker")
@@ -2583,7 +2756,7 @@ _HLOCK = globals().get("_HLOCK") or _th.Lock()
 
 def _health(check, ok, text=""):
     """A check (notion, frameio) read fine or failed: Control's health line reads HEALTH; failures also go to HEALTH_LOG."""
-    text = str(text or "")[:300]
+    text = str(text or "")[:600]           # the bad link must survive (friends' bug reports, 2026-12-01: cut at 300)
     try:
         with _HLOCK:
             h = jload(HEALTH, {}) or {}
@@ -2704,10 +2877,15 @@ def _worker_sync(pj):
             pass
         revisions_update(js)
         prune_posted(js)
-        _RT.update(sync_error=None, synced_at=now(), changes=changes[-20:])
+        _RT.update(sync_error=None, synced_at=now(), changes=changes[-20:], notion_fails=0, notion_retry_at=0)
         _health("notion", True, f"{len(js)} jobs via {_RT.get('via')}")
     except Exception as e:
-        _RT.update(sync_error=str(e)[:300])
+        # failures back off: 1, 5, 15, then 60 min between tries (friends' bug reports, 2026-12-01: 1,955 failed reads in
+        # 3 days, every 20 s); Refresh in peeak. still reads at once
+        fails = int(_RT.get("notion_fails") or 0) + 1
+        wait = NOTION_BACKOFF_S[min(fails, len(NOTION_BACKOFF_S)) - 1]
+        _RT.update(notion_fails=fails, notion_retry_at=time.time() + wait,
+                   sync_error=f"{str(e)[:500]} · tries again at {time.strftime('%H:%M', time.localtime(time.time() + wait))}")
         _health("notion", False, e)
     finally:
         _READ["running"] = False
@@ -2717,6 +2895,8 @@ _NUDGE = globals().get("_NUDGE", {"at": [], "why": None})   # times a Notion rea
 NUDGE_GAP_S = 45                  # never two nudged reads closer than this
 WAITING_EVERY_S = 60              # while a job waits on the user's Notion change (fixed, built or just posted): every minute
 DIRECT_EVERY_S = 20               # signed in to Notion's MCP server (peeak_notion_mcp): every 20 s, no Claude run
+CLAUDE_WAITING_S = 180            # a read through Claude while a job waits on the user: every 3 min (each one is a Claude run)
+NOTION_BACKOFF_S = (60, 300, 900, 3600)   # after 1, 2, 3, 4+ failed reads in a row
 
 
 def nudge(why="", follow=(0,), min_age=0):
@@ -2750,13 +2930,23 @@ def _waiting_on_user():
 
 def _sync_due():
     t = time.time()
+    if t < float(_RT.get("notion_retry_at") or 0):
+        return False                       # backing off after failed reads (a nudge doesn't override it; Refresh does)
+    direct = _notion_direct()
+    if not direct:
+        try:
+            import peeak_worker as W
+            if W.USAGE.get("limited"):     # a Claude read can't run now: wait for the reset instead of failing each time
+                return False
+        except Exception:
+            pass
     if any(x <= t for x in _NUDGE["at"]) and t - _RT["last_sync"] >= NUDGE_GAP_S:
         _NUDGE["at"] = [x for x in _NUDGE["at"] if x > t]
         return True
     every = settings()["notion_every_min"] * 60
     if _waiting_on_user():
-        every = min(every, WAITING_EVERY_S)
-    if _notion_direct():                   # a direct read is a second or two and costs no Claude usage: every 20 s
+        every = min(every, WAITING_EVERY_S if direct else CLAUDE_WAITING_S)
+    if direct:                             # a direct read is a second or two and costs no Claude usage: every 20 s
         every = min(every, DIRECT_EVERY_S)
     return t - _RT["last_sync"] >= every
 
@@ -2822,6 +3012,9 @@ def status_view(pj=None):
     key = bool(pj and pj._key())
     return {"frameio_reader": _RT.get("reader"), "beat": beat_health(), "settings": settings(), "notion": {"key": key, "via": "key" if key else "claude", "synced_at": _RT.get("synced_at"),
                                                "reading": _READ["running"], "error": _RT.get("sync_error"),
+                                               "fails": int(_RT.get("notion_fails") or 0), "views": len(job_views()),
+                                               "retry_at": time.strftime("%H:%M", time.localtime(_RT["notion_retry_at"]))
+                                               if float(_RT.get("notion_retry_at") or 0) > time.time() else None,
                                                "every_s": SYNC_S if key else settings()["notion_every_min"] * 60},
             "awake": _AWAKE["on"], "builds": builds_view(), "work": bool(_RT.get("work")), "capcut_open": bool(_RT.get("capcut")),
             "usage": _usage(), "decided": decided()[:60], "emoji": _RT.get("emoji"),
@@ -3261,6 +3454,7 @@ def _tick(pj, busy=False, reader=None, exporting=False):
     _step("revisions_run", revisions_run, key="run_error")
     _step("builds", builds_run, pj, key="build_error")
     _step("ai_auto", ai_auto_tick, key="ai_auto_error")
+    _step("ai_queue", ai_queue_tick, key="ai_queue_error")
     _step("ai_claims", lambda: __import__("peeak_ai").release_stale())   # a closed peeak.'s AI run doesn't hold its job forever
     _step("prune", prune_tick)
     _step("archive", archive_tick)
@@ -3395,8 +3589,16 @@ def _batch_folder(code, title):
     return d if os.path.isdir(d) else None
 
 
-def _free_gb(path="C:\\"):
+def _free_gb(path=None):
+    """Free GB where the footage lands: the jobs' root drive (friends' bug reports, 2026-12-01: C: was checked while D: held
+    the footage with 19 GB left), or C: when that can't be found."""
     import shutil
+    if path is None:
+        try:
+            import peeak_paths
+            path = os.path.splitdrive(peeak_paths.work_root())[0] + "\\" or "C:\\"
+        except Exception:
+            path = "C:\\"
     try:
         return shutil.disk_usage(path).free / 1e9
     except OSError:
@@ -3412,7 +3614,7 @@ def intake_candidates(jobs, builds, now_t=None):
     out = []
     for j in sorted(jobs, key=lambda j: j.get("created") or ""):
         code = j.get("code")
-        if not code or j.get("kind") != "new" or j.get("ai") or AI_TITLE.search(str(j.get("title") or "")):
+        if not code or not _is_new(j) or j.get("ai") or AI_TITLE.search(str(j.get("title") or "")):
             continue
         if code in started or claimed(code) or _intake_running(code):
             continue
@@ -3474,8 +3676,7 @@ def _run_intake(j, run=None):
                     if c.get("type") == "tool_use":
                         inp = c.get("input") or {}
                         _set_prep(code, step=f"{c.get('name')}: {str(inp.get('description') or inp.get('command') or inp.get('file_path') or '')[:120]}")
-        m = re.match(r"\s*(Batch\s*\d+)_", str(title or ""), re.I)
-        hint = f"{m.group(1)}_{code}" if m else f"<batch>_{code}"
+        hint = f"on this PC: {_job_path(code, title)}, whatever BETA 0.05's folder.work says"
         res = run(INTAKE_PROMPT.format(code=code, title=title, url=j.get("url"), port=_port(), folder_hint=hint),
                   what="prep", job=code, model="sonnet", timeout=3 * 3600, on_line=on, extra=["--permission-mode", "auto"], finish="PREP_RESULT")
         txt, out = res.get("text") or "", None

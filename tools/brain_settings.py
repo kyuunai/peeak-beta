@@ -3,18 +3,24 @@ r"""Read the L1 SETTINGS block of the brain, so tools and rules use the same num
 usage (in a tool):   from brain_settings import S;  S("caption.min_s", 0.35)
 usage (shell):       brain_settings.py [key ...]     prints the parsed settings (or the keys asked)
 
-The brain file: env MANLY_BRAIN, else Desktop\BETA-01\BETA 0.05.txt. If neither exists (before the switch from BETA 0.04)
-S() returns the default the tool passes, so tools behave exactly as before.
+The brain file: env MANLY_BRAIN, else Desktop\BETA-01\BETA 0.05.txt, else the kit's own (the folder above tools\):
+BETA 0.05.txt, or the installed kit's MANLY EDITING BRAIN - shared copy.txt. If none exists (before the switch from
+BETA 0.04) S() returns the default the tool passes, so tools behave exactly as before.
 Values: true/false -> bool; 0.35 -> float; 30 -> int; "a-b" or "a..b" with numbers -> (a, b); a,b,c -> list; "quoted" -> str.
 """
 import os, re, sys
 
 DEFAULT_BRAIN = os.path.join(os.path.expanduser("~"), "Desktop", "BETA-01", "BETA 0.05.txt")
+KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SHARED_BRAIN = "MANLY EDITING BRAIN - shared copy.txt"
 
 
 def brain_path():
-    p = os.environ.get("MANLY_BRAIN") or DEFAULT_BRAIN
-    return p if os.path.exists(p) else None
+    if os.environ.get("MANLY_BRAIN"):
+        p = os.environ["MANLY_BRAIN"]
+        return p if os.path.exists(p) else None
+    # friends' bug report, 2026-12-01: an installed kit has only the shared copy, so every setting fell back to its default
+    return next((p for p in (DEFAULT_BRAIN, os.path.join(KIT, "BETA 0.05.txt"), os.path.join(KIT, SHARED_BRAIN)) if os.path.exists(p)), None)
 
 
 def _num(x):

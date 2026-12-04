@@ -49,18 +49,26 @@ def jload(p, default=None):
 
 
 def jsave(p, obj):
-    """Through a .tmp file; the swap is tried again for 2 s (Windows refuses it while another process reads the file)."""
+    """Through a .tmp file; the swap is tried again for 2 s (Windows refuses it while another process reads the file). A save
+    that fails takes its .tmp away with it."""
     os.makedirs(os.path.dirname(p), exist_ok=True)
     tmp = f"{p}.{os.getpid()}.{os.urandom(4).hex()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False, indent=1)
-    for i in range(40):
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False, indent=1)
+        for i in range(40):
+            try:
+                return os.replace(tmp, p)
+            except PermissionError:
+                if i == 39:
+                    raise
+                time.sleep(0.05)
+    except BaseException:
         try:
-            return os.replace(tmp, p)
-        except PermissionError:
-            if i == 39:
-                raise
-            time.sleep(0.05)
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 CONF = jload(CONF_FILE, {}) or {}
@@ -238,6 +246,34 @@ def focus_other():
     return False
 
 
+# ---------- started inside a packaged app ----------
+def in_package():
+    """True when this process runs as part of a packaged (MSIX) app, such as a tool the Claude desktop app started."""
+    n = wintypes.UINT(0)
+    try:                                               # ERROR_SUCCESS or ERROR_INSUFFICIENT_BUFFER inside a package, 15700 outside
+        return kernel32.GetCurrentPackageFullName(ctypes.byref(n), None) in (0, 122)
+    except Exception:                                  # no such call before Windows 8
+        return False
+
+
+def leave_package():
+    """Inside a packaged app, Windows gives peeak. that app's private copy of %APPDATA%, so its settings and build history look
+    lost after a normal start (friends' bug report, 2026-12-01). It opens again through explorer.exe, outside the package, and
+    this copy quits: True. False: it runs here (not in a package, or the way out was tried in the last 2 min)."""
+    if not in_package():
+        return False
+    lnk = os.path.join(os.path.expanduser("~"), "Desktop", "peeak..lnk")
+    target = sys.executable if FROZEN else lnk if os.path.isfile(lnk) else os.path.join(SHELL_DIR, "launch_player.pyw")
+    if time.time() - float(CONF.get("left_package") or 0) < 120 or not os.path.isfile(target):
+        log("started inside a packaged app and can't open outside it now: running here, on that app's copy of AppData")
+        return False
+    CONF["left_package"] = time.time()
+    save_conf()
+    log(f"started inside a packaged app: opening peeak. again outside it ({target})")
+    subprocess.Popen([os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "explorer.exe"), target], close_fds=True)
+    return True
+
+
 # ---------- the port ----------
 def peeak_at(port):
     """What answers on the port: the /api/build dict of a peeak. server, {} for something else, None for nothing."""
@@ -409,13 +445,14 @@ def watch_server_file():
     """Reload review_server.py in place when it changes (once it has been still for 3 s and compiles). Only for the in-app
     server; the child-process fallback keeps the tray's Restart, because restarting it would stop its workers."""
     f = os.path.join(HOME, "review_server.py")
-    seen = None
+    seen, said = None, None
     while True:
         time.sleep(4)
         try:
             if not (SRV and SRV.httpd and SRV.rs):
                 continue
             m = os.path.getmtime(f)
+            said = None
             if m <= getattr(SRV.rs, "SERVER_MTIME", m) + 1:
                 seen = None
                 continue
@@ -428,7 +465,10 @@ def watch_server_file():
                 write_port(SRV.port)
             seen = None
         except Exception:
-            log("server watch: " + traceback.format_exc(limit=1))
+            err = traceback.format_exc(limit=1)
+            if err != said:            # once until it changes (friends' bug report, 2026-12-01: 1,425 times while an update had the file out)
+                log("server watch: " + err)
+            said = err
 
 
 def kill_with_me(proc):
@@ -490,6 +530,33 @@ def on_screen(x, y):
 
 FIO_LOCK = threading.BoundedSemaphore(2)   # two off-screen readers at once (2026-11-26): a slow share no longer holds the others
 PAGE_LOCK = threading.Lock()
+FIO_READ_MAX_S = 1080                      # a share read's own loop ends by 60 + 900 s: past this, a pywebview call is stuck
+PAGE_READ_MAX_S = 180
+
+
+def _close_quietly(w):
+    try:
+        w.destroy()
+    except Exception:
+        pass
+
+
+def _bounded(lock, max_s, body, what):
+    """body(box) on its own thread, under a lock the caller took, and the lock back after max_s even when a pywebview call in
+    it never returns: evaluate_js, create_window and destroy have no timeout of their own (Clip jobs tab, 2026-11-28: both
+    Frame.io slots held from 21:14 to 21:50, so no share was read). The lock is released here, exactly once; the body never
+    releases it. A stuck read's window (box["w"]) is closed on the side."""
+    box = {}
+    t = threading.Thread(target=lambda: box.update(res=body(box)), name=what, daemon=True)
+    t.start()
+    t.join(max_s)
+    lock.release()
+    if t.is_alive():
+        if box.get("w"):
+            threading.Thread(target=_close_quietly, args=(box["w"],), name=what + "-close", daemon=True).start()
+        log(f"{what}: no answer in {max_s} s, given up (its slot is free again)")
+        return {"error": f"the reader got stuck (no answer in {max_s // 60} min): skipped, the other reads go on"}
+    return box.get("res") or {"error": "the read returned nothing"}
 STOCK_HOSTS = ("www.pexels.com", "pixabay.com", "mixkit.co")
 READER_TITLES = ("peeak. · Frame.io reader", "peeak. · stock reader")
 _READERS = {"patched": False, "hook": None}
@@ -551,21 +618,26 @@ def page_read(url, timeout=90):
     """Free stock (peeak_stock.py, PR-ENGINE-01 step 5): one Pexels / Pixabay / Mixkit page read in a small off-screen
     peeak. window, because those sites refuse plain fetches. Only those three sites; it never clicks, types, signs in or
     downloads. Returns {"html", "url", "title"} or {"error"}."""
-    import webview
     from urllib.parse import urlparse
     u = urlparse(str(url or ""))
     if u.scheme != "https" or (u.hostname or "").lower() not in STOCK_HOSTS:
         return {"error": "only Pexels, Pixabay and Mixkit pages"}
     if not PAGE_LOCK.acquire(timeout=timeout):
         return {"error": "another stock page read is still running"}
+    return _bounded(PAGE_LOCK, PAGE_READ_MAX_S, lambda box: _page_read(url, box), "stock-read")
+
+
+def _page_read(url, box):
+    import webview
+    from urllib.parse import urlparse
     w = None
     try:
         if STATE["quitting"]:              # a reader opened now would keep the closing app up
             return {"error": "peeak. is closing"}
         readers_out_of_sight()
         loaded = threading.Event()
-        w = webview.create_window(READER_TITLES[1], url, width=1400, height=1400, x=-24000, y=-24000,
-                                  focus=False, background_color="#111111")
+        w = box["w"] = webview.create_window(READER_TITLES[1], url, width=1400, height=1400, x=-24000, y=-24000,
+                                             focus=False, background_color="#111111")
         w.events.loaded += lambda *a: loaded.set()
         if not loaded.wait(60):
             return {"error": "the page didn't load in 60 s"}
@@ -578,12 +650,8 @@ def page_read(url, timeout=90):
     except Exception as e:
         return {"error": f"{e.__class__.__name__}: {e}"}
     finally:
-        try:
-            if w:
-                w.destroy()
-        except Exception:
-            pass
-        PAGE_LOCK.release()
+        if w:
+            _close_quietly(w)
 
 
 def frameio_read(link, timeout=240):
@@ -591,7 +659,6 @@ def frameio_read(link, timeout=240):
     (tools\\frameio_scan.js: open each upload, read its comments panel, go back). It runs in a small peeak. window placed
     off-screen, needs no sign-in, never types, comments or downloads, and closes when done. One read at a time.
     Returns the script's {share, folder, assets: [{name, comments}]} or {"error"}."""
-    import webview
     import re
     if not re.match(r"^https://(f\.io|next\.frame\.io|app\.frame\.io)/", str(link or "")):   # a Notion link is team-editable
         return {"error": "only a Frame.io share link (https://f.io/...) is read"}
@@ -602,14 +669,19 @@ def frameio_read(link, timeout=240):
         return {"error": f"can't read frameio_read.js: {e}"}
     if not FIO_LOCK.acquire(timeout=timeout):
         return {"error": "another Frame.io read is still running"}
+    return _bounded(FIO_LOCK, FIO_READ_MAX_S, lambda box: _frameio_read(link, js, timeout, box), "frameio-read")
+
+
+def _frameio_read(link, js, timeout, box):
+    import webview
     w = None
     try:
         if STATE["quitting"]:              # a reader opened now would keep the closing app up
             return {"error": "peeak. is closing"}
         readers_out_of_sight()
         loaded = threading.Event()
-        w = webview.create_window(READER_TITLES[0], link, width=1400, height=1400, x=-24000, y=-24000,
-                                  focus=False, background_color="#111111")
+        w = box["w"] = webview.create_window(READER_TITLES[0], link, width=1400, height=1400, x=-24000, y=-24000,
+                                             focus=False, background_color="#111111")
         w.events.loaded += lambda *a: loaded.set()
         if not loaded.wait(60):
             return {"error": "the share page didn't load in 60 s"}
@@ -645,12 +717,8 @@ def frameio_read(link, timeout=240):
     except Exception as e:
         return {"error": f"{e.__class__.__name__}: {e}"}
     finally:
-        try:
-            if w:
-                w.destroy()
-        except Exception:
-            pass
-        FIO_LOCK.release()
+        if w:
+            _close_quietly(w)
 
 
 frameio_read.slots = 2                     # the engine reads this many shares at once (peeak_engine._fio_slot)
@@ -781,8 +849,10 @@ def on_closing():
     remember_geometry()
     CONF.setdefault("window", {})["max"] = bool(STATE.get("max"))
     save_conf()
-    if STATE["quitting"] or not CONF.get("close_to_tray", True):
+    if STATE["quitting"]:
         return True
+    if not CONF.get("close_to_tray", True):            # closing the window quits peeak.
+        return ok_to_quit((own_windows() or [None])[0])
     WIN.hide()                                         # closing the window keeps peeak. in the tray (auto-fix keeps working)
     set_away(True)
     if not CONF.get("tray_tip_seen") and TRAY:
@@ -793,6 +863,29 @@ def on_closing():
         CONF["tray_tip_seen"] = True
         save_conf()
     return False
+
+
+def ok_to_quit(owner=None):
+    """Someone quits peeak. while its background Claude runs are going (friends' bug report, 2026-12-01: a notes round ran on as an
+    orphan with nothing left to record it): they choose. True: quit (none are going, or they are stopped now with everything they
+    started, and no new one starts). False: keep peeak. open."""
+    W = sys.modules.get("peeak_worker")                # loaded by the server once it has run anything
+    if not (W and hasattr(W, "stop_all")):
+        return True
+    going = [" ".join(str(x) for x in (r.get("what"), r.get("job")) if x) for r in W.running()]
+    if going:
+        msg = (f"Claude is still working in the background: {', '.join(going[:4])}{' …' if len(going) > 4 else ''}.\n\n"
+               "Stop it and quit peeak.?\n\nYes: stop that work now and quit.\nNo: keep peeak. open so it can finish.")
+        if user32.MessageBoxW(wintypes.HWND(owner) if owner else None, msg, TITLE, 0x04 | 0x30 | 0x100 | 0x10000 | 0x40000) != 6:
+            return False                               # Yes/No, a warning, No as the default, in front of everything
+    W.stop_all()
+    return True
+
+
+def quit_asked():
+    """Tray ▸ Quit peeak.: a person is there, so ok_to_quit asks about Claude's running work first."""
+    if not STATE["quitting"] and ok_to_quit():
+        quit_app()
 
 
 def quit_app(*_):
@@ -918,7 +1011,7 @@ def start_tray():
              I("Play the ping", lambda icon, item: ping("peeak.", "This is the ping you'll hear when a fix or a revision is done.", force=True)),
              I(lambda item: f"peeak. {version()} · port {SRV.port if SRV else '-'}", None, enabled=False),
              I("made by kyu · powered by Claude", None, enabled=False),
-             I("Quit peeak.", quit_app))
+             I("Quit peeak.", quit_asked))
     TRAY = pystray.Icon("peeak", img, f"peeak. {version()}", menu)
     TRAY.run_detached()
 
@@ -992,6 +1085,8 @@ def watch_for_pings():
 # ---------- main ----------
 def main():
     global WIN, SRV, HOME, LOG_FILE
+    if "--check" not in ARGS and leave_package():     # before anything is asked or saved in that app's copy of AppData
+        return
     if not HOME and "--check" not in ARGS:
         HOME = ask_home()                              # a first run where BETA-01 isn't on the Desktop (a friend's PC)
         if HOME:

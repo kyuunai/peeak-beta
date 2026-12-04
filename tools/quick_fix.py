@@ -111,6 +111,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "PEEAK"))
 import project_diff as PD
+import peeak_paths
 try:
     from brain_settings import S
 except Exception:
@@ -118,8 +119,9 @@ except Exception:
         return default
 
 DRAFTS = PD.DRAFTS
-EMOJI_LIB = r"Z:\MANLY CONTENTS\09 POP-UPS & GRAPHICS\EMOJI"
-WORKS = os.path.join(os.path.expanduser("~"), "Desktop", "MANLY WORKS", "GDRIVE CLIPS")
+# friends' bug report, 2026-12-01: the emoji folder and the job folders were the author's Z:\ and C:\ paths, written in
+EMOJI_LIB, EMOJI_LOOKED = peeak_paths.library_file("09 POP-UPS & GRAPHICS", "EMOJI")
+WORKS = peeak_paths.work_root()
 _esp = S("hook.emoji_scale_pct", (5, 6))
 EMOJI_SCALE = (_esp[0] if isinstance(_esp, (tuple, list)) else _esp) / 100.0
 # one CapCut project per job (user 2026-11-23): --write fixes it in place unless a copy is asked for
@@ -1382,9 +1384,12 @@ def emoji_png(spec, name):
         return None
     f = f.strip().strip('"')
     if not os.path.isabs(f):
+        if not EMOJI_LIB:
+            where = ("looked for " + " and ".join(EMOJI_LOOKED)) if EMOJI_LOOKED else "no library folder is set (library_dir in ~\\.claude\\manly-config.json)"
+            raise Stop(f"emoji picture {f}: the library's emoji folder isn't reachable: {where}")
         f = os.path.join(EMOJI_LIB, f)
     if not os.path.isfile(f):
-        raise Stop(f"emoji picture not found: {f} (is the PHAT BOI drive Z: connected?)")
+        raise Stop(f"emoji picture not found: {f}")
     return f
 
 
@@ -1533,7 +1538,8 @@ def fix_emoji(P, tls, scale, png_spec, log):
             newpng = emoji_png(png_spec, n)
             path = newpng or em.get("path")
             if not path or not os.path.isfile(path):
-                raise Stop(f"{n}: the emoji picture is missing: {path} (is the PHAT BOI drive Z: connected?)")
+                gone = path and not os.path.isdir(os.path.dirname(path))
+                raise Stop(f"{n}: the emoji picture is missing: {path}" + (f" (its folder isn't on this PC: {os.path.dirname(path)})" if gone else ""))
             try:
                 pl = emoji_place(hs, hm, path, scale, CW, CH)
             except Stop as e:
@@ -1560,10 +1566,9 @@ def next_name(name):
 def job_folder(name, given):
     if given:
         return given
-    m = re.match(r"^(\S+ \d+_[A-Za-z]+-\d+)", name)
-    if m and os.path.isdir(os.path.join(WORKS, m.group(1))):
-        return os.path.join(WORKS, m.group(1))
-    return None
+    m = re.match(r"^(\S+ \d+)_([A-Za-z]+-\d+)", name)
+    d = peeak_paths.job_folder(m.group(1), m.group(2)) if m else None       # also one month folder down (peeak_paths)
+    return d if d and os.path.isdir(d) else None
 
 
 def _root_source(proj, main_id, fn):

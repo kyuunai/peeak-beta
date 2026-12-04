@@ -210,21 +210,27 @@ def download(home):
         except Exception as e:
             st.update(state="error", message=f"the download failed: {e}")
             return status(home, save(st))
-    if a.get("size") and os.path.getsize(dest) != a["size"]:
-        st.update(state="error", message="the download is incomplete (its size is wrong): it will be tried again")
-        os.remove(dest)
-        return status(home, save(st))
-    dg = str(a.get("digest") or "")
-    if not dg.startswith("sha256:"):        # no checksum from GitHub: never installed silently on its size alone
-        st.update(state="error", message="GitHub gave no checksum for this update: not installed (install it by hand)")
-        os.remove(dest)
-        return status(home, save(st))
-    if _sha256(dest) != dg[7:]:
-        st.update(state="error", message="the download doesn't match GitHub's checksum: not installed")
-        os.remove(dest)
+    dg = str(a.get("digest") or "")        # no checksum from GitHub: never installed silently on its size alone
+    try:
+        bad = ("the download is incomplete (its size is wrong): it will be tried again" if a.get("size") and os.path.getsize(dest) != a["size"]
+               else "GitHub gave no checksum for this update: not installed (install it by hand)" if not dg.startswith("sha256:")
+               else "the download doesn't match GitHub's checksum: not installed" if _sha256(dest) != dg[7:] else None)
+    except OSError as e:                    # an antivirus holds the file or took it (friends' bug report, 2026-12-01: stuck on "downloading")
+        bad = f"the download couldn't be checked ({e.__class__.__name__}): it will be tried again"
+    if bad:
+        st.update(state="error", message=bad)
+        _drop(dest)
         return status(home, save(st))
     st.update(state="ready", message="", ready={"version": lt["version"], "path": dest, "at": now_s()})
     return status(home, save(st))
+
+
+def _drop(p):
+    """A bad download goes; one an antivirus still holds is left for a later try (the error is saved either way)."""
+    try:
+        os.remove(p)
+    except OSError:
+        pass
 
 
 def install(home, quit_cb=None):

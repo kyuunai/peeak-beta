@@ -131,7 +131,8 @@ def job_of(name, given, P=None):
             if j and os.path.isdir(j):
                 break
     if not j or not os.path.isdir(j):
-        for f in glob.glob(os.path.join(QF.WORKS, "*", "_analysis", "studio", "**", "qc_report.json"), recursive=True):
+        for f in (glob.glob(os.path.join(QF.WORKS, "*", "_analysis", "studio", "**", "qc_report.json"), recursive=True)
+                  + glob.glob(os.path.join(QF.WORKS, "*", "*", "_analysis", "studio", "**", "qc_report.json"), recursive=True)):
             try:
                 r = json.load(open(f, encoding="utf-8"))
             except Exception:

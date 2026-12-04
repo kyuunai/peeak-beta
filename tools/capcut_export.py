@@ -76,8 +76,10 @@ if os.path.exists(CFG):
     except Exception:
         pass
 CAPCUT_DIR = os.path.join(LOCAL, "CapCut")
-MANLY = os.path.join(os.path.expanduser("~"), "Desktop", "MANLY WORKS")
-WORKS = os.path.join(MANLY, "GDRIVE CLIPS")
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "PEEAK"))
+import peeak_paths  # noqa: E402  (friends' bug report, 2026-12-01: the job root was the author's Desktop path)
+WORKS = peeak_paths.work_root()
+MANLY = os.path.dirname(WORKS) if os.path.basename(WORKS).upper() == "GDRIVE CLIPS" else WORKS
 FINAL = os.path.join(MANLY, "FINAL EDITS")
 FF = glob.glob(os.path.join(LOCAL, "Microsoft", "WinGet", "Packages", "Gyan.FFmpeg_*", "ffmpeg-*", "bin"))
 FFPROBE = os.path.join(FF[0], "ffprobe.exe") if FF else "ffprobe"
@@ -443,9 +445,11 @@ def job_folder(project_name, given=None):
     key = job_key(project_name)
     if not key or not os.path.isdir(WORKS):
         return None
-    hits = [d for d in os.listdir(WORKS) if os.path.isdir(os.path.join(WORKS, d)) and (d == key or d.startswith(key + " "))]
-    hits.sort(key=lambda d: (d != key, -os.path.getmtime(os.path.join(WORKS, d))))
-    return os.path.join(WORKS, hits[0]) if hits else None
+    cands = [os.path.join(WORKS, d) for d in os.listdir(WORKS)] + peeak_paths.job_dirs()     # month folders too
+    hits = list({os.path.normcase(p): p for p in cands if os.path.isdir(p)
+                 and (os.path.basename(p) == key or os.path.basename(p).startswith(key + " "))}.values())
+    hits.sort(key=lambda p: (os.path.basename(p) != key, -os.path.getmtime(p)))
+    return hits[0] if hits else None
 
 
 def brief_lines(job):

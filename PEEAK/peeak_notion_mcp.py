@@ -56,32 +56,38 @@ def _http(url, data=None, headers=None, form=False, timeout=30):
 
 
 def status():
-    """For Setup and Control: connected or not, and since when. Never the tokens."""
+    """For Setup and Control: connected or not, and since when; failing: the last call failed, since when and why (signed in
+    isn't the same as reading: friends' bug reports, 2026-12-01). Never the tokens."""
     d = _load()
+    err = d.get("last_error")
     return {"connected": bool(d.get("refresh_token") or d.get("access_token")), "since": d.get("connected_at"),
-            "last_read": d.get("last_read"), "last_error": d.get("last_error")}
+            "last_read": d.get("last_read"), "last_error": err, "failing_since": d.get("failing_since") if err else None}
 
 
 def start(redirect):
     """Step 1: register peeak. (once per redirect address) and return Notion's consent page to open in the browser."""
     with _LOCK:
         d = _load()
-        if not d.get("client_id") or d.get("redirect") != redirect:
+        client_id = d.get("client_id") if d.get("redirect") == redirect else (d.get("next") or {}).get("client_id") \
+            if (d.get("next") or {}).get("redirect") == redirect else None
+        if not client_id:
             st, _, txt = _http(BASE + "/register", {"client_name": "peeak.", "redirect_uris": [redirect],
                                                     "grant_types": ["authorization_code", "refresh_token"],
                                                     "response_types": ["code"], "token_endpoint_auth_method": "none"})
             if st not in (200, 201):
                 raise RuntimeError(f"Notion refused to register peeak. ({st}): {txt[:200]}")
-            reg = json.loads(txt)
-            d = {"client_id": reg["client_id"], "redirect": redirect}   # a new registration: old tokens belong to the old one
+            client_id = json.loads(txt)["client_id"]
+            # the new registration waits beside the old one: its tokens only replace the old ones when the sign-in finishes
+            # (friends' bug reports, 2026-12-01: a Connect on another port dropped the working sign-in first)
+            d["next"] = {"client_id": client_id, "redirect": redirect}
             _save(d)
         verifier = secrets.token_urlsafe(48)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
         state = secrets.token_urlsafe(24)
         for k in [k for k, v in _PENDING.items() if time.time() - v["at"] > 900]:
             _PENDING.pop(k, None)
-        _PENDING[state] = {"verifier": verifier, "redirect": redirect, "at": time.time()}
-        q = {"response_type": "code", "client_id": d["client_id"], "redirect_uri": redirect, "code_challenge": challenge,
+        _PENDING[state] = {"verifier": verifier, "redirect": redirect, "at": time.time(), "client_id": client_id}
+        q = {"response_type": "code", "client_id": client_id, "redirect_uri": redirect, "code_challenge": challenge,
              "code_challenge_method": "S256", "state": state, "scope": "default", "resource": MCP_URL}
         return BASE + "/authorize?" + urllib.parse.urlencode(q)
 
@@ -93,12 +99,15 @@ def finish(code, state):
         raise RuntimeError("this sign-in link is old or wasn't started here: press Connect Notion again")
     with _LOCK:
         d = _load()
+        cid = p.get("client_id") or d.get("client_id")
         st, _, txt = _http(BASE + "/token", {"grant_type": "authorization_code", "code": code, "redirect_uri": p["redirect"],
-                                             "client_id": d.get("client_id"), "code_verifier": p["verifier"], "resource": MCP_URL}, form=True)
+                                             "client_id": cid, "code_verifier": p["verifier"], "resource": MCP_URL}, form=True)
         if st != 200:
             raise RuntimeError(f"Notion didn't give peeak. its sign-in ({st}): {txt[:200]}")
+        d = {k: v for k, v in d.items() if k not in ("next", "access_token", "refresh_token", "expires_at")}
+        d.update(client_id=cid, redirect=p["redirect"])
         _keep(d, json.loads(txt))
-        d.update(connected_at=time.strftime("%Y-%m-%d %H:%M:%S"), last_error=None)
+        d.update(connected_at=time.strftime("%Y-%m-%d %H:%M:%S"), last_error=None, failing_since=None)
         _save(d)
         _SESSION["id"] = None
 
@@ -170,14 +179,25 @@ def _session(tok):
     st, hd, txt = _post({"jsonrpc": "2.0", "id": 1, "method": "initialize",
                          "params": {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "peeak.", "version": "1"}}}, tok)
     if st != 200:
-        raise RuntimeError(f"Notion's MCP server refused to start ({st})" if st != 401 else "unauthorized")
+        raise RuntimeError(f"Notion's MCP server refused to start ({st}): {txt[:600]}" if st != 401 else "unauthorized")
     _SESSION["id"] = hd.get("Mcp-Session-Id") or ""
     _post({"jsonrpc": "2.0", "method": "notifications/initialized"}, tok)
 
 
 def call(name, arguments):
     """One tool call; the text the tool answered (what the Claude connector hands Claude). A dropped session or an expired
-    token is fixed once, then the call is tried again."""
+    token is fixed once, then the call is tried again. A failure is kept for Setup (last_error, failing_since)."""
+    try:
+        return _call(name, arguments)
+    except Exception as e:
+        with _LOCK:
+            d = _load()
+            d.update(last_error=f"{time.strftime('%Y-%m-%d %H:%M:%S')} {e}"[:800], failing_since=d.get("failing_since") or time.strftime("%Y-%m-%d %H:%M:%S"))
+            _save(d)
+        raise
+
+
+def _call(name, arguments):
     for attempt in range(2):
         tok = _token(force=attempt > 0)
         try:
@@ -191,16 +211,16 @@ def call(name, arguments):
             _SESSION["id"] = None
             continue
         if st != 200:
-            raise RuntimeError(f"Notion's MCP server answered {st}: {txt[:200]}")
+            raise RuntimeError(f"Notion's MCP server answered {st}: {txt[:600]}")
         m = _rpc_body(txt)
         if m.get("error"):
-            raise RuntimeError(f"Notion: {str(m['error'].get('message') or m['error'])[:200]}")
+            raise RuntimeError(f"Notion: {str(m['error'].get('message') or m['error'])[:600]}")
         res = m.get("result") or {}
         out = "".join(c.get("text", "") for c in res.get("content") or [] if isinstance(c, dict))
         if res.get("isError"):
-            raise RuntimeError(f"Notion: {out[:200]}")
+            raise RuntimeError(f"Notion: {out[:600]}")
         with _LOCK:
-            d = _load(); d.update(last_read=time.strftime("%Y-%m-%d %H:%M:%S"), last_error=None); _save(d)
+            d = _load(); d.update(last_read=time.strftime("%Y-%m-%d %H:%M:%S"), last_error=None, failing_since=None); _save(d)
         return out
     raise RuntimeError("Notion's MCP server kept refusing peeak.'s sign-in")
 

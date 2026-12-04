@@ -11,7 +11,9 @@ Pick B-roll for the new job from outside that list (A2.9); widen the search befo
 import glob, json, os, re, sys
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 5
-WORK = os.path.join(os.path.expanduser("~"), "Desktop", "MANLY WORKS", "GDRIVE CLIPS")   # this PC's profile (laptop move 2026-11-25)
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "PEEAK"))
+import peeak_paths  # noqa: E402  (friends' bug report, 2026-12-01: the job root was the author's Desktop path)
+WORK = peeak_paths.work_root()
 CAP = os.path.expandvars(r"%LOCALAPPDATA%\CapCut\User Data\Projects\com.lveditor.draft")
 def cid(p):
     """Library ID (P1776, M0425, P1652-2) when the name has one, else the file name (Pics.io copies)."""
@@ -19,7 +21,7 @@ def cid(p):
     m = re.search(r"_([A-Z]\d{4}(?:-\d)?)\.\w+$", b)
     return m.group(1) if m else b
 jobs = {}
-for d in glob.glob(WORK + r"\Oct26_C-*") + glob.glob(WORK + r"\*_CR-*"):   # CR-codes (Content Pipeline) added 2026-11-16
+for d in [d for d in peeak_paths.job_dirs() if re.search(r"_(CR|C)-\d+", os.path.basename(d))]:   # month folders too
     code = re.search(r"CR-\d+|C-\d+", d).group(0)
     used, t = set(), 0.0
     pj = os.path.join(d, "_edit", "plan.json")

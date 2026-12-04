@@ -13,7 +13,7 @@ job, its own end line (after the render and QA) is the only one, and a fix round
 The app plays the ping and shows a Windows pop-up for each item marked "chime"; the page lists them under the bell and in
 News. review_server.py loads this file fresh when it changes, so an update here needs no restart.
 """
-import glob, json, os, random, re, time
+import glob, json, os, random, re, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FEED = os.path.join(HERE, "notifications.json")          # {"items": [...]}, oldest first, the last 300
@@ -44,17 +44,28 @@ def jload(p, default=None):
 
 
 def jsave(p, obj):
+    """Through a .tmp file of this writer's own, on disk before the swap; the swap is tried again for 2 s (Windows refuses it
+    while another process reads the file). A save that still fails raises, so the caller knows, and takes its .tmp away."""
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    tmp = f"{p}.{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False, indent=1)
-    for _ in range(40):
+    tmp = f"{p}.{os.getpid()}.{threading.get_ident()}.tmp"     # one per writer: two threads shared one (friends' bug report, 2026-12-01)
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        for i in range(40):
+            try:
+                return os.replace(tmp, p)
+            except PermissionError:
+                if i == 39:
+                    raise
+                time.sleep(0.05)
+    except BaseException:
         try:
-            os.replace(tmp, p)
-            return
-        except PermissionError:
-            time.sleep(0.05)
-    os.replace(tmp, p)
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def now():

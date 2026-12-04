@@ -60,8 +60,15 @@ def _lib():
             return MC.LIBRARY.replace("\\", "/").rstrip("/") + "/"
     except Exception:
         pass
-    if True:
-        return next((f"{d}:/MANLY CONTENTS/" for d in "DEFGHIJKLMNOPQRSTUVWXYZ" if os.path.isdir(f"{d}:/MANLY CONTENTS/01 MANLY PRODUCT")), "Z:/MANLY CONTENTS/")
+    try:                        # this PC's library_dir (friends' bug report, 2026-12-01: Z:\ was the author's drive)
+        sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "PEEAK"))
+        import peeak_paths
+        d = peeak_paths.library_dir()
+        if d:
+            return d.replace("\\", "/").rstrip("/") + "/"
+    except Exception:
+        pass
+    return next((f"{d}:/MANLY CONTENTS/" for d in "DEFGHIJKLMNOPQRSTUVWXYZ" if os.path.isdir(f"{d}:/MANLY CONTENTS/01 MANLY PRODUCT")), "Z:/MANLY CONTENTS/")
 
 
 def path_of(p):
@@ -542,7 +549,7 @@ if STYLE == "inspo":
         _p, EMOJI_N[_e] = lib_emoji_multi(_e)
         if not _p:
             sys.exit(f"hook emoji {_e} ({' '.join(f'U+{ord(c):04X}' for c in _e)}) is not in the emoji library {EMOJI_DIR}"
-                     + ("" if os.path.isdir(EMOJI_DIR) else " (the folder isn't there: is the PHAT BOI drive connected?)")
+                     + ("" if os.path.isdir(EMOJI_DIR) else " (the folder isn't there: is the library drive connected, and is library_dir in ~\\manly-config.json right?)")
                      + ": add its 160 px iOS PNG there as <name>_<codepoints>.png, then build again")
         EMOJI[_e] = _p
 

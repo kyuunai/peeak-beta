@@ -2,6 +2,24 @@
 
 The version is in `VERSION`; the start screen and `/api/build` show it. Newest first. The 🍃 in peeak.'s bottom-left corner shows the short version (`changelog.json`: new, adjusted, fixed).
 
+## 1.0.24 (2026-12-04)
+
+- **The friends' bug reports (2026-12-01, two PCs), all fixed:**
+  - **Notion jobs:** each PC reads its own Notion job views, found once by "set up peeak" through that PC's own Notion connector and saved in `~\.claude\manly-config.json` (never shipped). A refused or failing Notion read stops instead of starting Claude runs over and over, then tries again after 1, 5, 15 and 60 minutes; Setup shows when. No Notion reads while Claude's usage limit is on.
+  - **Claude runs:** peeak. starts Claude directly (claude.exe, or node with cli.js), never through a `claude.cmd` shim that cut a multi-line prompt to its first line and dropped every flag after it.
+  - **Quitting:** closing peeak. while Claude runs are going asks first. "No" keeps peeak. open; "Yes" stops them with everything they started. A forced restart stops them too, and an update waits for them.
+  - **Folders on another PC:** the job folders come from Setup's work folder, also one month folder down (`<work>\NOV WORK\Batch 44_CR-036`). Every Claude run is told this PC's job folder. The B-roll library, the emoji folder and the library index come from this PC's library folder, never the author's `Z:\`. The AI folder falls back to the kit's own `AI videos`.
+  - **Same code, two batches** (CR-036 in Batch 44 and 48): both jobs show and keep their own titles, and starting one no longer answers for the other.
+  - **Finished jobs aren't rebuilt:** a job in Final QA, Ready for Upload, Uploaded, Delivered or Done is never taken as new, and a job with a preview or CapCut draft already made is skipped.
+  - **Requests:** two mother tabs can't take the same request.
+  - **Setup:** the Python check runs in the background (Setup opens at once). Media folders, the brain, Frame.io's reader and the library say what's missing, by name. The disk-space check looks at the drive the footage goes to.
+  - **Smaller fixes:** a Notion id is refused as the editor name; "CR-05" no longer matches CR-050 to CR-059; QA "NOT RUN" is reported as not run; CapCut's running check no longer flickers; notifications and settings save safely when two writers meet, and a failed save leaves no temp file; a broken update download ends as an error to retry, never stuck on "downloading"; the start-up shortcut opens the installed peeak.exe; `check.py` works in an installed kit; the Frame.io reader (`frameio_read.js`) ships with the kit.
+  - **peeak. leaves the Claude app's package:** started from inside Claude, it starts itself again outside, so its settings land in the real `%APPDATA%\peeak`.
+- **Manly Review** (the lead's pre-check of finished ads, 2026-12-04): Setup ▸ Background ▸ Manly Review link. When it's set, Approve & post says to run the files through Manly Review and fix every Required note before Frame.io, with a link on the done card. The link is per PC and never shipped.
+- **AI jobs:** they start one at a time by themselves; auto-approve never takes a quote with open points; AI runs can write in the AI videos folder; an AI job finished in its own Claude tab hands its videos to peeak. (CR-108).
+- **Frame.io:** a stuck read can't stop the other shares' reads.
+- Known limits: claims are still kept by code (two same-code jobs share one); a crash's leftover runs aren't found at start; with two same-code jobs both in revision, the comments drop-down can show one job's share for both.
+
 ## 1.0.23 (2026-11-28)
 
 - **The kit's releases are public** (user, 2026-11-28: "just keep the main one private and the sharing one public", then "Yes, new public repo"). New installers come from the public repo <github account>/peeak-beta, so anyone with the link can download them, with no GitHub account and no invite. Before, friends who weren't invited saw an empty page.

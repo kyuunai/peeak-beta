@@ -4,6 +4,9 @@
 const HOME = { ed: null, list: null, timer: null, reqTimer: null };
 const homeLogin = () => { if (FIRSTRUN) return FR.login; try { return JSON.parse(localStorage.getItem("peeak.login") || "null"); } catch (e) { return null; } };
 const setLogin = v => { if (FIRSTRUN) { FR.login = v; return; } if (v) localStorage.setItem("peeak.login", JSON.stringify(v)); else localStorage.removeItem("peeak.login"); };
+// a Notion user id typed where the name goes (a team member's bug report, 2026-12-01: the name was once saved as the id)
+const isNotionId = s => /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i.test(String(s || "").trim());
+const NOT_ID = "That's a Notion user ID, not a name: type your name as it shows in the Editor column";
 // ---------- short names on the menu (menu redesign 2026-11-26, user: "fix the clutter"); the full name stays in the tooltip ----------
 // "Batch 49_CR-053 a team member v1 · handed over ..." -> "a team member v1 · handed over ..." (the row already says CR-053)
 const hShort = s => String(s || "").replace(/\b(?:Batch\s*\d+|[A-Z][a-z]{2}\d{2})_(?:(?:CR|C)-\d+)\s*/g, "");
@@ -152,6 +155,7 @@ function drawWelcome() {
     $("#wzfind").onclick = async () => {
       const name = $("#wzname").value.trim(); W.data.name = name;
       if (name.length < 2) return toast("Type at least 2 letters of your name", 2200);
+      if (isNotionId(name)) return toast(NOT_ID, 3500);
       $("#wzfound").innerHTML = '<div class="muted">Looking you up in Notion… (about 10 seconds)</div>'; $("#wzfind").disabled = true;
       const r = await api("/api/notion/findme", { name }).catch(x => ({ ok: false, error: x.message }));
       $("#wzfind").disabled = false;
@@ -162,6 +166,7 @@ function drawWelcome() {
       $("#wzfound").querySelectorAll("[data-u]").forEach(b => b.onclick = () => pick(r.users[+b.dataset.u]));
     };
     $("#wzidok").onclick = () => { const id = $("#wzid").value.trim(); if (!/^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i.test(id)) return toast("That doesn't look like a Notion user ID", 2500);
+      if (isNotionId($("#wzname").value)) return toast(NOT_ID + " (in the box above)", 3500);
       pick({ id, name: $("#wzname").value.trim() || "Editor", email: "" }); };
   }
   if (k === "broll" && $("#wzpick")) $("#wzpick").onclick = async () => { try { const p = await window.pywebview.api.pick_folder(); if (p) $("#wzpath").value = p; } catch (e) {} };
@@ -231,6 +236,7 @@ function drawAuto() {
   $("#arfind").onclick = async () => {
     const name = $("#arname").value.trim(); W.data.name = name;
     if (name.length < 2) return toast("Type at least 2 letters of your name", 2200);
+    if (isNotionId(name)) return toast(NOT_ID, 3500);
     row("me", "⏳", "Looking you up in Notion… (about 10 seconds)"); $("#arfind").disabled = true;
     const r = await api("/api/notion/findme", { name }).catch(x => ({ ok: false, error: x.message }));
     $("#arfind").disabled = false;
@@ -267,6 +273,7 @@ function drawLogin() {
   const msg = (t, ok) => { $("#hloginmsg").textContent = t; $("#hloginmsg").className = "hmsg " + (ok ? "ok" : "bad"); };
   const login = async (name, id, email) => {
     if (cur && cur.id === id) { setLogin({ id, at: Date.now() }); return homeLoad(); }
+    if (isNotionId(name)) return msg(NOT_ID);
     msg("Saving…", true);
     const r = await api("/api/editor", { name, id, email }).catch(e => ({ ok: false, error: e.message }));
     if (!r.ok) return msg(r.error || "Couldn't save the editor");

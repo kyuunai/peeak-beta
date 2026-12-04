@@ -79,6 +79,9 @@ PICS_BROLL = "6a7db900b5f22e9bdd4058ba"   # Pics.io /MANLY (New)/B-ROLL (732 vid
 PICS_SKIP = re.compile(r"bar soap|\bpump\b|old (website|bottle|pack|label)|\bai\b|\bveo\b|\bsora\b|\bkling\b|higgsfield|midjourney", re.I)
 MEDIA_CFG = os.path.join(os.environ.get("APPDATA") or os.path.expanduser(r"~\AppData\Roaming"), "peeak", "media.json")
 VIDEO_EXT = (".mp4", ".mov", ".m4v")
+PICSIO_GET = os.path.join(HERE, "picsio_get.py")      # it reads the Pics.io key, so the shared kit leaves it out (build_share.py)
+NO_PICSIO = "not reachable: this kit has no tools\\picsio_get.py"
+BAN_NOTE = {"note": None, "said": False}               # banned(): why the reviewers' lists couldn't be read, said once
 
 
 def words(t):
@@ -93,15 +96,19 @@ def widen(ws):
     return out - STOP
 
 
+def _paths():
+    """PEEAK\\peeak_paths.py: where the B-roll library is on this PC (friends' bug report, 2026-12-01: no more drive guessing)."""
+    p = os.path.join(os.path.dirname(HERE), "PEEAK")
+    if p not in sys.path:
+        sys.path.append(p)
+    import peeak_paths
+    return peeak_paths
+
+
 def library_root():
-    try:
-        sys.path.insert(0, os.path.expanduser(r"~\.claude\skills\manly-ad-standards\scripts"))
-        import manly_config as MC
-        if MC.LIBRARY and os.path.isdir(MC.LIBRARY):
-            return MC.LIBRARY
-    except Exception:
-        pass
-    return next((f"{d}:\\MANLY CONTENTS" for d in "DEFGHIJKLMNOPQRSTUVWXYZ" if os.path.isdir(f"{d}:\\MANLY CONTENTS\\01 MANLY PRODUCT")), None)
+    """The B-roll library "LIB:" paths are under: manly-config.json library_dir, found by its drive label when the letter
+    changes."""
+    return _paths().library_dir()
 
 
 def folder_roots():
@@ -136,7 +143,7 @@ def folder_rows():
                     rows.append({"path": p, "ref": p, "keywords": text, "people": text.lower(),
                                  "source": "ai" if re.search(r"\bai\b", text, re.I) else "folder"})
     if not roots:
-        return rows, "none reachable (is the PHAT BOI drive plugged in? or choose them in peeak.'s Setup > Media folders)"
+        return rows, f"none reachable ({_paths().library_missing()}; or choose them in peeak.'s Setup > Media folders)"
     return rows, f"{len(rows)} clips in {'; '.join(roots)}"
 
 
@@ -157,8 +164,10 @@ def picsio_rows(job):
     except (OSError, ValueError):
         data = None
     if data is None:
+        if not os.path.isfile(PICSIO_GET):          # no Python started for a tool that isn't there, again and again
+            return [], NO_PICSIO
         try:
-            r = subprocess.run([PY, "-I", "-X", "utf8", os.path.join(HERE, "picsio_get.py"), "--list", PICS_BROLL], capture_output=True,
+            r = subprocess.run([PY, "-I", "-X", "utf8", PICSIO_GET, "--list", PICS_BROLL], capture_output=True,
                                text=True, encoding="utf-8", errors="replace", timeout=300)
             data = json.loads(next(l for l in reversed(r.stdout.splitlines()) if l.startswith("{")))
         except Exception as e:
@@ -240,15 +249,20 @@ def job_people(job):
 def banned():
     """File names reviewers rejected (STANDARDS\\library: blocklist.json "files" and rejected.json "lib", from the lead's kit
     2026-11-26; R-BROLL-04): never suggested, from any source."""
-    d, out = os.path.join(os.path.dirname(HERE), "STANDARDS", "library"), set()
+    d, out, bad = os.path.join(os.path.dirname(HERE), "STANDARDS", "library"), set(), []
     try:
         out |= {os.path.basename(f).lower() for f in json.load(open(os.path.join(d, "blocklist.json"), encoding="utf-8")).get("files") or []}
-    except (OSError, ValueError, AttributeError):
-        pass
+    except (OSError, ValueError, AttributeError) as e:
+        bad.append("blocklist.json " + ("missing" if isinstance(e, FileNotFoundError) else f"unreadable ({e.__class__.__name__})"))
     try:
         out |= {os.path.basename(x["lib"]).lower() for x in json.load(open(os.path.join(d, "rejected.json"), encoding="utf-8")) if x.get("lib")}
-    except (OSError, ValueError, TypeError, KeyError):
-        pass
+    except (OSError, ValueError, TypeError, KeyError) as e:
+        bad.append("rejected.json " + ("missing" if isinstance(e, FileNotFoundError) else f"unreadable ({e.__class__.__name__})"))
+    # friends' bug report, 2026-12-01: a kit without these lists offered rejected clips again, silently
+    BAN_NOTE["note"] = f"the reviewers' banned-clip lists aren't read ({', '.join(bad)} in {d}), so clips they rejected can come back" if bad else None
+    if bad and not BAN_NOTE["said"]:
+        BAN_NOTE["said"] = True
+        print("note: " + BAN_NOTE["note"], file=sys.stderr)
     return out
 
 
@@ -391,7 +405,8 @@ def main():
           f"Left out: {n_recent} clips from the last jobs (broll_recent.py), {n_used} already in this job, "
           f"clips rated poor{'' if show_ai else ', and AI-made clips (L5 CO-AI; --all lists them last)'}. People lifted: {', '.join(sorted(people)) or 'none'}.",
           "Suggestions only: the brief, the concept and R-BROLL-04 (the named thing exactly, the right person and story side) decide; "
-          "a main-source clip whenever one fits, the fallback only when none does.", ""]
+          "a main-source clip whenever one fits, the fallback only when none does."]
+    md += [f"Note: {BAN_NOTE['note']}.", ""] if BAN_NOTE["note"] else [""]
     for x in res:
         md.append(f"## {('[' + x['label'] + '] ') if x['label'] else ''}{x['line']}")
         if not x["clips"]:

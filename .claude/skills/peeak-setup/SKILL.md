@@ -45,6 +45,12 @@ Check each one yourself. Only you can see your own tools.
   - save it with `tools\set_editor.py --name … --id … --email …`.
   - Never guess an id, and never use the signed-in account.
   - peeak.'s login then offers that editor.
+- **Notion job views** (friends' bug reports, 2026-12-01: the installed kit ships without the boards' links, so peeak. never got the job list):
+  - run `python -I -X utf8 tools\notion_views.py --check`. OWN or SAVED: nothing to do.
+  - NEEDED: with the Notion connector, `notion-search` for "Content Pipeline" and "Creator Program Pipeline". `notion-fetch` each board's job database (the Content Pipeline page holds it as "All Concepts"); its `<views>` list names every view with its `view://` link.
+  - Take the views named exactly: Content Pipeline "Ready for Editing", "Editing", "Final QA"; Creator Program Pipeline "Ready for Editing", "Editing". Never guess a link: a view you can't find, say which and leave it out.
+  - Save them: `python -I -X utf8 tools\notion_views.py --save "[{\"board\":\"Content Pipeline\",\"view\":\"Editing\",\"url\":\"view://...\"}, ...]"` (it keeps the rest of manly-config.json).
+  - Then peeak. ▸ Refresh reads the job list. If a view is refused, peeak.'s Setup (Check Notion every …) says which, and it tries again later by itself.
 - **Media folders** (where the Media tab finds B-roll):
   - ask where their B-roll clips are;
   - with peeak. running, save them with `POST http://127.0.0.1:<port.json port>/api/media/folders {"folders": ["D:\\B-roll", …]}`, or have them use peeak. ▸ Setup ▸ Choose a folder.
@@ -58,10 +64,7 @@ Check each one yourself. Only you can see your own tools.
 - ffmpeg: `winget install Gyan.FFmpeg`.
 - CapCut: the user installs it from capcut.com.
 - WebView2: built into Windows 10/11. peeak. won't open without it: `winget install Microsoft.EdgeWebView2Runtime`.
-- Updates (peeak. 1.0.6+): the installed peeak. updates itself from the kit's private GitHub releases, using the user's own GitHub sign-in through GitHub CLI.
-  - If `gh` is missing, ask first, then run `winget install GitHub.cli`.
-  - The user signs in themselves, in their browser: peeak. ▸ 🎨 Customization ▸ Updates ▸ Sign in to GitHub, or `gh auth login --web` in their own terminal.
-  - Never type a token or password for them. If GitHub says the repo isn't found, they need an invite from kyu.
+- Updates: from 1.0.23 the installed peeak. updates itself from the kit's public GitHub releases (<github account>/peeak-beta), with no GitHub sign-in. On 1.0.20 or older, the user runs the newest installer from that repo's Releases by hand once.
 - peeak. itself: the beta installer (peeak-<version>-beta-setup.exe) when there is one, else `PEEAK\.venv\Scripts\pythonw.exe PEEAK\peeak_app.py` after `python -m venv PEEAK\.venv` and `PEEAK\.venv\Scripts\pip install pywebview pystray pillow numpy`.
 
 ## 5. Mother tabs (so peeak.'s buttons reach Claude, and every job gets its own tab)
@@ -88,14 +91,16 @@ User, 2026-11-27: "me and my friends can put whatever tab name we want as long a
   peeak. mother tabs keep-alive. Do exactly these steps and nothing else: no edits, no other tools, no other messages.
   1. Run this command and read its output:
      "<python>" -I -X utf8 "<kit>\tools\mother_check.py"
-  2. No output means every mother tab is listening: end with the one line "all listening".
+  2. No output means every mother tab is listening: go to step 4.
   3. For each output line of the form "RESTART <tab name> | <command>":
      a. Find the Claude session whose title is exactly <tab name>, with mcp__ccd_session_mgmt__list_sessions (load it with ToolSearch if it's deferred).
      b. If you find it, send it this message with mcp__ccd_session_mgmt__send_message (load it with ToolSearch if it's deferred; not SendMessage, which can't reach other sessions from a scheduled run):
         "Keep-alive: your peeak. mother-tab watcher isn't running (peeak. has no heartbeat from it). Start it again in the background from the kit folder (<kit>), exactly: <command>. If it prints MOTHER_ALREADY_LISTENING, another copy is already running: leave it. Then carry on as before."
      c. If no session has that title, skip it: peeak.'s Setup shows that tab as missing.
-  4. End with one line: the tabs you messaged, or "all listening".
+  4. Tidy the sidebar: with mcp__ccd_session_mgmt__list_sessions, archive every session titled exactly "peeak. mother tabs keep-alive" whose isRunning is false (mcp__ccd_session_mgmt__archive_session, load it with ToolSearch if it's deferred). Never any other session.
+  5. End with one line: the tabs you messaged, or "all listening".
   ```
+  Each run is its own Claude session, so step 4 keeps one in the sidebar instead of one every 10 minutes (friends' bug reports, 2026-12-01: 122 in a day).
 - Notes on a job: peeak.'s engine handles them. A tab still running `autofix_watch.py` without `--mother` takes notes only, never a job request (those are addressed to the mother tabs).
 
 ## 6. Finish

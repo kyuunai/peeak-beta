@@ -92,7 +92,7 @@ These need the Lead Editor or Strategist. Follow the DEFAULT until one is made. 
 
 1. Pacing: SETTLED 2026-11-17, moved to Part 2 item 4.
 2. Competitor brands. Winners #2, #6, #11 and #14 name or show Old Spice, Dove, Lynx and a Coles store. Our rule is blank, same-shape bottles in their original colours and category words ("supermarket soaps", "big soaps"). DEFAULT: our rule (blank bottles, no names).
-3. Shirtless teens. Winners #1, #2, #5, #7 and #15 show a shirtless or bare-chested teen. Our rule: the teen is always clothed, product on hands and forearms only. DEFAULT: our rule.
+3. Shirtless teens. Winners #1, #2, #5, #7 and #15 show a shirtless or bare-chested teen. SETTLED (user, 2026-11-28, CR-050: "Keep him clothed"; CO-MINORS-01): the teen is always clothed, product on hands and forearms only. A brief that asks for his body changing (a soft chest, his belly: hormone-disruption scripts like CR-050) gets it shown clothed: how the T-shirt fits, how he stands or covers up, his face, a glow over the shirt. Never bare skin, and never his body described in a prompt. Plan it that way: it isn't a question for the user.
 4. Numbers. Winners use "-27% in 3 days", "34% lower testosterone", "3,000 chemicals", "Europe bans 1,300". Our rule: only stats the script and the product master back. DEFAULT: our rule. Any number in a new script goes to the Strategist.
 5. Strong health claims: "man boobs", "testosterone", "grow past six foot", "estrogen". DEFAULT: only when the brief's script says it, word for word. Flag it in the QC report.
 6. Realistic AI people. #2 is a realistic AI man presenting with authority in a store aisle; #5 is a realistic 3D teen. DEFAULT: stylised (Pixar, clay, 2D) for people; a realistic presenter only when the brief asks, never called a doctor unless the brief says so, and ask whether an AI disclaimer is needed. The kit's realistic formats (AI-UGC avatars, AI-Scene, photoreal cinematic stories, baby drama) follow this default too: AI-Scene's blended ROAS was 0.87, and CR-106, a photoreal remake of #12/#13, ran 0.66 against the original's 0.87.
@@ -532,6 +532,12 @@ CR-003 peeak fix 7 and CapCut sync (2026-11-27, 0 credits):
   - apply any caption word fixes
   - check the caption track frame by frame against FULL (OPTIMUM PRIDE job _work\capcut_v1\update_v1.py, cap_qc2.py)
 - Burned captions should use CapCut's frame timing, round(us x fps / 1e6). CR-003's burn used floor, so its captions switch 1 frame early at 66 cue changes.
+CR-102 (2026-11-28, Revana $70.62 + about $2.36 in peeak.'s run, Topaz 27 Higgsfield credits): the first whole AI job on Revana. A song story (Lane 2c) with 136 shots (Nano Banana Pro stills, then Kling 4.0 720p), 5 hooks and the body, 290-298 s. The QC note is in the job folder.
+- Topaz on Higgsfield costs about 0.3 credits a second (16 for a 55 s chunk, 11 for 30 s), not the ~5 a chunk the old estimate assumed. Quote it at 0.3/s. Over the quote, put the hooks and the body in separate chunks and upscale only the hooks. At phone size, lanczos 720p to 1080p is only slightly softer.
+- The AAC encode adds up to 0.6 dB of true peak. Normalise the wav to TP -2.5 so the file lands at or below -1.5.
+- Checking captions against a Suno song: run Whisper small, then medium on short windows around each doubtful spot. Change a caption only where both models agree a word was left out (3 lines here). Keep sound-alikes (I'd/I, at/of).
+- The 3 s rule without a new generation: punch in on the first hook shot (1.3x at 1.25 s, 1.12x at 2.5 s) and aim the crop at the face. Centre crops pushed faces under Meta's buttons in 3 of 5 hooks.
+- Minors rule: no boy in any shower or bath setting (4 stills redone). The x-ray is shown in the hoodie, with the change shown in the glow.
 
 
 ======================================================================

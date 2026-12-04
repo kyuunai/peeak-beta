@@ -15,7 +15,8 @@ Sources, each giving a reference a note can carry (the brain's job.json already 
 Thumbnails (cache\media_thumbs) and 360p previews of the first 8 s (cache\media_prev) are made with ffmpeg on demand.
 Nothing here edits a project or a library file.
 """
-import ctypes, glob, hashlib, json, os, re, shutil, subprocess, threading, time
+import glob, hashlib, json, os, re, shutil, subprocess, sys, threading, time
+import peeak_paths as _paths
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "cache")
@@ -56,29 +57,9 @@ def jsave(p, obj):
 
 
 # ---------- the library ----------
-def _label(drive):
-    buf = ctypes.create_unicode_buffer(261)
-    try:
-        if ctypes.windll.kernel32.GetVolumeInformationW(drive, buf, 261, None, None, None, None, 0):
-            return buf.value
-    except Exception:
-        pass
-    return None
-
-
 def library_root():
-    cfg = jload(MANLY_CFG, {}) or {}
-    d = (cfg.get("library_dir") or "").replace("/", "\\")
-    if d and os.path.isdir(d):
-        return os.path.normpath(d)
-    label = cfg.get("library_drive_label")
-    if d and label:                                   # the drive came back under another letter
-        for L in "DEFGHIJKLMNOPQRSTUVWXYZ":
-            if os.path.exists(L + ":\\") and _label(L + ":\\") == label:
-                c = L + ":" + d[2:]
-                if os.path.isdir(c):
-                    return os.path.normpath(c)
-    return None
+    """manly-config.json library_dir, found by its drive label when the letter changes (peeak_paths, which the tools read too)."""
+    return _paths.library_dir()
 
 
 # ---------- the media folders (user, 2026-11-20: "an option when setting up the folders ... where the media tab will get
@@ -259,7 +240,54 @@ def reveal(ref):
 
 
 # ---------- Setup: is this PC ready? (for a friend's laptop as much as this one) ----------
-_PY = {"at": 0, "res": None}
+_PY = {"at": 0, "res": None, "py": None, "busy": False}
+PY_FIRST_WAIT_S = 15
+
+
+def _py_check(py):
+    """Python with the render tools' packages: (ok, detail) into _PY."""
+    res = (False, "not checked")
+    try:
+        for attempt in range(2):
+            try:
+                r = subprocess.run([py, "-X", "utf8", "-c", "import cv2, numpy, PIL; print('OpenCV', cv2.__version__, '· numpy', numpy.__version__, '· Pillow', PIL.__version__)"],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90, creationflags=NOWIN)
+                out = (r.stdout or b"").decode("utf-8", "replace").strip()
+                err = (r.stderr or b"").decode("utf-8", "replace").strip()
+                res = (r.returncode == 0 and bool(out), (out or (err.splitlines() or [f"exit {r.returncode}, no output"])[-1])[:200])
+            except Exception as e:
+                res = (False, f"{e.__class__.__name__}: {e}"[:200])
+            if res[0]:
+                break
+    finally:
+        _PY.update(res=res, at=time.time(), py=py, busy=False)
+
+
+def _py_status(py):
+    """The last Python check, run in the background (friends' bug report, 2026-12-01: GET /api/setup waited for it, up to
+    2 x 90 s): again when it's 5 min old, or 30 s after a failure. Only a first check is waited for, at most PY_FIRST_WAIT_S."""
+    t = None
+    with LOCK:
+        res = _PY["res"] if _PY["py"] == py else None
+        if (res is None or time.time() - _PY["at"] > (300 if res[0] else 30)) and not _PY["busy"]:
+            _PY["busy"] = True
+            t = threading.Thread(target=_py_check, args=(py,), name="setup-python", daemon=True)
+            t.start()
+    if res is None and t:
+        t.join(PY_FIRST_WAIT_S)
+        res = _PY["res"] if _PY["py"] == py else None
+    return res or (None, "Checking it now: open Setup again in a moment")
+
+
+def _brain_file(tools_dir):
+    """The brain the tools read (tools\\brain_settings.brain_path()), so Setup says what they find, or None."""
+    try:
+        if tools_dir not in sys.path:
+            sys.path.append(tools_dir)
+        import brain_settings
+        return brain_settings.brain_path()
+    except Exception:
+        return None
 
 
 def mother_row(lis, kind, what):
@@ -287,62 +315,60 @@ def mother_row(lis, kind, what):
 
 def setup_status(py, tools_dir, home, listeners):
     """What the start screen's Setup shows: the media folders, and a check of everything peeak. and Claude need here."""
-    if _PY["res"] is None or time.time() - _PY["at"] > 300 or not _PY["res"][0]:   # Python with the render tools' packages
-        res = (False, "not checked")
-        for attempt in range(2):
-            try:
-                r = subprocess.run([py, "-X", "utf8", "-c", "import cv2, numpy, PIL; print('OpenCV', cv2.__version__, '· numpy', numpy.__version__, '· Pillow', PIL.__version__)"],
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90, creationflags=NOWIN)
-                out = (r.stdout or b"").decode("utf-8", "replace").strip()
-                err = (r.stderr or b"").decode("utf-8", "replace").strip()
-                res = (r.returncode == 0 and bool(out), (out or (err.splitlines() or [f"exit {r.returncode}, no output"])[-1])[:200])
-            except Exception as e:
-                res = (False, f"{e.__class__.__name__}: {e}"[:200])
-            if res[0]:
-                break
-        _PY.update(res=res, at=time.time())
-    pyok, pydet = _PY["res"]
+    pyok, pydet = _py_status(py)
     beta = os.path.dirname(home)
-    brain = sorted(glob.glob(os.path.join(beta, "BETA *.txt")) + glob.glob(os.path.join(beta, "MANLY EDITING BRAIN*.txt")))
+    brain = _brain_file(tools_dir)
     need = ["capcut_export.py", "broll_recent.py", "set_editor.py", "brain_settings.py", "warn_fix.py"]
     miss = [t for t in need if not os.path.isfile(os.path.join(tools_dir, t))]
     capcut = os.path.join(os.environ.get("LOCALAPPDATA", ""), "CapCut", "Apps", "CapCut.exe")
     ffok = os.path.isfile(FFMPEG) or bool(shutil.which(FFMPEG))
     lis = listeners() if listeners else {}
+    rs = roots()
+    media = [dict(path=r, ok=os.path.isdir(r), count=index_of(r)["count"], building=index_of(r)["building"]) for r in rs]
+    gone = [m["path"] for m in media if not m["ok"]]
+    empty = [m["path"] for m in media if m["ok"] and not m["count"] and not m["building"]]   # friends' bug report, 2026-12-01: 0 clips was "ok"
     checks = [
-        {"name": "Python 3.12 with OpenCV, numpy and Pillow", "ok": pyok, "need": True,
-         "detail": f"{pydet} ({py})" if pyok else f"{pydet}. Install Python 3.12 from python.org, then run: pip install opencv-python numpy pillow"},
+        {"name": "Python 3.12 with OpenCV, numpy and Pillow", "ok": bool(pyok), "need": True,
+         "detail": f"{pydet} ({py})" if pyok else pydet if pyok is None else
+                   f"{pydet}. Install Python 3.12 from python.org, then run: pip install opencv-python numpy pillow"},
         {"name": "ffmpeg", "ok": ffok, "need": True, "detail": FFMPEG if ffok else "Not found. Install it with: winget install Gyan.FFmpeg"},
         {"name": "CapCut", "ok": os.path.isfile(capcut), "need": True, "detail": capcut if os.path.isfile(capcut) else "Not found where CapCut installs (AppData\\Local\\CapCut)"},
         {"name": "The brain and its tools (BETA-01)", "ok": bool(brain) and not miss, "need": True,
-         "detail": (os.path.basename(brain[-1]) + " · tools ready") if brain and not miss else
-                   ("No brain file in " + beta if not brain else "Missing in tools: " + ", ".join(miss))},
-        {"name": "Media folders", "ok": bool(roots()) and all(os.path.isdir(r) for r in roots()), "need": False,
-         "detail": " · ".join(roots()) if roots() else "None yet: add one below"},
+         "detail": (os.path.basename(brain) + " · tools ready") if brain and not miss else
+                   ("No brain file the tools can read (tools\\brain_settings.py) in " + beta if not brain else "Missing in tools: " + ", ".join(miss))},
+        {"name": "Media folders", "ok": bool(rs) and not gone and not empty, "need": False,
+         "detail": ("Not found: " + " · ".join(gone)) if gone else ("No clips found in: " + " · ".join(empty)) if empty else
+                   " · ".join(rs) if rs else "None yet: add one below"},
         {"name": "Pics.io key (for Get it)", "ok": os.path.isfile(os.path.join(os.path.expanduser("~"), "Desktop", "PICS API.txt")), "need": False,
          "detail": "Desktop\\PICS API.txt" if os.path.isfile(os.path.join(os.path.expanduser("~"), "Desktop", "PICS API.txt")) else "Optional: without it, Claude fetches Pics.io clips for you"},
         # 2026-11-27: the two mother tabs, by the names in Setup ▸ Claude tabs; each opens every job of its type in the
         # job's own Claude tab (user: "peeak. will check if claude has that tab then start making jobs for them in that tab")
         mother_row(lis, "clip", "Claude for clip jobs"), mother_row(lis, "ai", "Claude for AI ads"),
     ]
-    rs = roots()
     try:                                                # what Claude found connected (the peeak-setup skill records it)
         import peeak_setup
         con = peeak_setup.connections()
     except Exception:
         con = {"services": [], "checked": None}
+    reader = os.path.join(HERE, "frameio_read.js")
+    for s in con.get("services") or []:                 # connected in Chrome, but peeak. can't read the comments without it
+        if s.get("key") == "frameio" and not os.path.isfile(reader):
+            s.update(status="missing", why=f"{s.get('why') or 'Frame.io'} · missing: {reader} (peeak.'s Frame.io reader)")
     return {"ok": True, "checks": checks, "ready": all(c["ok"] for c in checks if c["need"]), "home": home, "connections": con,
             "media": {"chosen": chosen_folders(), "default": library_root(), "using_default": not chosen_folders() and bool(rs),
-                      "roots": [dict(path=r, ok=os.path.isdir(r), count=index_of(r)["count"], building=index_of(r)["building"]) for r in rs]}}
+                      "roots": media}}
 
 
 # ---------- Pics.io: "Get it" ----------
 def picsio_get(run_tool, tools_dir, asset_id):
     if not re.fullmatch(r"[0-9a-f]{24}", asset_id or ""):
         return {"ok": False, "error": "not a Pics.io asset id"}
+    tool = os.path.join(tools_dir, "picsio_get.py")
+    if not os.path.isfile(tool):                        # the shared kit leaves it out: say so instead of a bare run error
+        return {"ok": False, "error": "this kit has no tools\\picsio_get.py, so peeak. can't fetch Pics.io clips here yet: ask Claude to get it instead"}
     if not os.path.isfile(os.path.join(os.path.expanduser("~"), "Desktop", "PICS API.txt")):
         return {"ok": False, "error": "No Pics.io key on this PC (Desktop\\PICS API.txt): ask Claude to get it instead"}
-    code, out, _ = run_tool([os.path.join(tools_dir, "picsio_get.py"), asset_id], timeout=900)
+    code, out, _ = run_tool([tool, asset_id], timeout=900)
     line = next((l for l in reversed((out or "").splitlines()) if l.startswith("FILE ")), None)
     if code != 0 or not line:
         return {"ok": False, "error": ((out or "").strip().splitlines() or [f"picsio_get.py ended with {code}"])[-1][:300]}
