@@ -81,11 +81,17 @@ def check_project(p):
 
 
 def capcut_running():
-    try:
-        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq CapCut.exe"], capture_output=True, text=True).stdout
-        return "CapCut.exe" in out
-    except OSError:
-        return False
+    """Asked twice; when Windows still can't tell (tasklist failed or timed out) CapCut counts as open (2026-12-05, as
+    peeak. and quick_fix.py): an error used to mean "closed", and the write then went into an open project."""
+    err = None
+    for _ in range(2):
+        try:
+            out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq CapCut.exe", "/NH"], capture_output=True, text=True, timeout=30).stdout
+            return "capcut.exe" in out.lower()
+        except (OSError, subprocess.SubprocessError) as e:
+            err = e
+    print(f"(could not tell whether CapCut is running: {type(err).__name__}: {err}; counted as open, to be safe)", file=sys.stderr)
+    return True
 
 
 def _backup(P, files):

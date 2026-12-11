@@ -2501,6 +2501,8 @@ L7  LOGS
 History. Newest first where dated. Errors and learnings keep their BETA 0.04 rule names (A2.3, A2.6 ...); L8.1 has those sections.
 
 L7.1 CHANGELOG
+2026-12-05 CapCut counts as open when Windows can't tell (user: "Yes, fix both"): quick_fix.py (and warn_fix.py through it), capcut_magnet.py and the CapCut writer's manly_config.capcut_running ask tasklist twice, 30 s each, and a failed or timed-out check now means open, as peeak. has since 2026-12-01 (an error meant closed, and the write went into an open project; manly_config's check had no time limit and crashed the builder). warn_fix.py --list no longer crashes when the job is on another drive than the gate's cached run in PEEAK\cache (os.path.relpath across drives). Previous versions *.py.bak_20261205_failclosed.
+2026-12-05 Three editing-engine bugs from the engine review (user: "Fix the 3 HIGH first"): join_rehear.py stops when cut_words.json is missing or empty (every join used to pass, nothing compared with nothing); quick_fix.py checks CapCut before it reads the project and, right before the first write, that the files are still the bytes it read (closing CapCut between the read and the write used to overwrite CapCut's save, and the read-back still passed; warn_fix already checked this); build_capcut_seg.py refuses when a CapCut project, CapCut's trash included, already uses the job's _edit\audio_segments (a second build rewrote V1's VO clips: CR-019 v1-v8 all use one folder). Tested on scratch copies. Previous versions tools\*.py.bak_20261205_high; report Desktop\BETA-01\peeak-editing-engine-review-2026-12-05.md.
 2026-12-04 Manly Review before Frame.io (the lead's pre-check site for finished ads; user: "Yes, add it"): every finished ad's hooks go through Manly Review first (a project with the concept's Notion link, the brief and the <Notion name>_H<n>.mp4 exports), every Required note fixed, then Frame.io. peeak.'s Approve & post says so when Setup ▸ Background ▸ Manly Review link is set (a per-PC setting, never in the kit). peeak. 1.0.24.
 2026-12-04 Friends' bug reports (2026-12-01, 1.0.23 on two PCs): each PC's Notion job views come from "set up peeak" (tools\notion_views.py, saved in ~\.claude\manly-config.json); a refused Notion read stops without Claude runs and backs off (1, 5, 15, 60 min); refresh_jobs asks peeak. to read (PR-BUILD-04 step 6); the keep-alive archives its own earlier runs. peeak. 1.0.24.
 2026-11-28 A teen's body change in an AI ad is shown clothed (user, CR-050: "Keep him clothed"): how his T-shirt fits, how he stands or covers up, his face, a glow over the shirt; never bare skin, never his body in a prompt. AI BETA 0.01 Part 3 item 3 settled; CO-MINORS-01 points to it.
@@ -3386,7 +3388,7 @@ L7.6 DEBUG LOG (PR-DEBUG-01: one line per change while brain.mode is debug; when
 2026-11-23 12:12 | tools\capcut_text_look.py | key_colors(m, ranges, rgb): splits a text's style into ranges, UTF-16 offsets | the CR-052 brief's INSPO captions (white bold, one key word in colour, iOS emoji with a pop-in), CR-052 editor | undecided
 2026-11-23 14:45 | tools\make_master.py (backup .bak_20261123_speed) | speed-up 2: the master joins the takes without re-encoding (concat -c:v copy, frame times set on f/30 by setts, sound through the same filter) when every take is the same format, 1080x1920 as it plays, no B-frames, 30 fps with every frame on its slot; checked packet for packet, slots, length, rotation, joins decoded and seek-read against a straight read, else the old re-encode (also --reencode); the re-encode skips frames30's decode when the packet count provably equals it | the user: "do what you suggested, just make sure that it actually works on cutting down on the production time"; CR-052 17 min and CR-051 21 min masters today; measured on copies: CR-105's bodies 196 s -> 51 s (identical takes.json, sound and frames in fastrender, cv2, peeak proxies, headroom decode); CR-052's HEVC B-frame takes would seek up to 3 frames late before keyframes if copied, so they re-encode (238 s, bit-identical to the build's master) | undecided
 2026-11-23 14:50 | tools\prep_job.py (backup .bak_20261123_speed) transcript_order(); tools\headroom_check.py (backup .bak_20261123_speed) heads_sparse, measure --workers/--sw/--legacy | speed-ups 2-3: the prep makes the master when the names can't tell the order but the transcripts can (hooks, body, CTA by the brief's labelled lines; still skipped on a retake, a take saying none of the script, an unlabelled script, two takes in one place); the head survey runs the model only on the half-second frames, decodes by hardware, 2 takes at once, same numbers | same; CR-052's prep had skipped the master ("take the same place"), head survey 950 s / 694 s; on copies: CR-052 now ordered as the build did with the same frames, CR-051 still skipped (retake); HEADTOPS 392 s -> 83 s on CR-105's 10 videos with identical rows, CR-052 950 s -> 95 s identical | undecided
-2026-11-23 15:05 | job CR-052 r1 (project Batch 42_CR-052 Callum v1) | V1's timelines rebuilt in place with _analysis\studio\r1\build_inplace.py (build_capcut_seg.py's code, written into V1's own timeline ids, project.json and draft_meta_info.json kept; refuses once CapCut has opened the project, so no hand edit can be lost) because quick_fix can't trim over 6 f or swap media; the producer's OK for a project CapCut has never opened | R-CAPCUT-03 on a round with re-cuts (N1 beats between lines, N3 clip swap, N7 a different read) | undecided
+2026-11-23 15:05 | job CR-052 r1 (project Batch 42_CR-052 a strategist v1) | V1's timelines rebuilt in place with _analysis\studio\r1\build_inplace.py (build_capcut_seg.py's code, written into V1's own timeline ids, project.json and draft_meta_info.json kept; refuses once CapCut has opened the project, so no hand edit can be lost) because quick_fix can't trim over 6 f or swap media; the producer's OK for a project CapCut has never opened | R-CAPCUT-03 on a round with re-cuts (N1 beats between lines, N3 clip swap, N7 a different read) | undecided
 2026-11-23 15:15 | tools\analyse_audio.py (backup analyse_audio.py.bak_20261123_speed) | speed-up 1: the Whisper master pass now decodes once at temperature 0 (no fallback), still medium int8 beam 5 + prompt + word times + no VAD, default threads; new flags --full (old exact pass), --model, --beam, --threads; same outputs and file names | the user: "do what you suggested, just make sure that it actually works on cutting down on the production time"; retakes trip the compression-ratio check, so windows were re-decoded up to 6 times at random temperatures; CR-105 copy 315 s -> 161 s idle, 670-725 s -> 178-183 s with other builds running, 561/561 words and start times identical to its words.json (one word end 6.62 -> 6.00), byte-identical to 2 of 3 old-pass reruns (the old pass isn't repeatable); small.en, prep reuse, batched and beam 1 tested and rejected (word times about 80 ms early or words changed) | undecided
 2026-11-23 16:05 | job CR-052 r2, its _analysis/studio/r2/build_inplace.py | the in-place rebuild now also sets CapCut's list entry tm_duration to the main timeline, inside capcut_lock.list_lock(), with root_meta_info.json backed up first | QC Q3 (r1 left r0's duration in CapCut's list) | undecided
 2026-11-23 17:55 | (none; scratch only: the session scratchpad's slotbench) | speed-up 4 measured: heavy steps taking turns (a CPU slot) vs side by side on CR-105 copies: 2x analyse_audio 296/408 s at once vs 438/1236 s in turn; analyse_audio + render 628 vs 815 s; 3x analyse_audio 712 s at once vs 978 s two at a time; an 8-thread pair 651 vs 884 s | the user: "do what you suggested, just make sure that it actually works on cutting down on the production time"; one Whisper medium pass only keeps about 2.4 of the 4 cores busy, so running side by side fills the CPU | undecided
@@ -3457,6 +3459,9 @@ L7.6 DEBUG LOG (PR-DEBUG-01: one line per change while brain.mode is debug; when
 2026-11-28 15:50 | PEEAK\peeak_ai.py (_launch paid, _claim, _release, release_stale, _tab_busy, approve and go_on, QUOTE_PROMPT Topaz line); PEEAK\peeak_engine.py (beat step ai_claims); tools\job_tab.py (claim, release); PR-BUILD-04 step 6 (the job_tab brief); tests\test_ai.py (OneMaker, temp claims and requests); peeak. 1.0.22 | a paid AI run claims its job (owner ai) and releases it at its end or once a closed peeak.'s run can't be going; approve and go_on refuse while a tab claim (owner tab, renewed in the last 12 h) or a running start_ai_job tab holds the job; job_tab.py claim refuses while peeak. holds it | CR-108: 08:48-09:56 an engine video run (POST /api/ai/go; no request log says who sent it) made 95 stills and 91 clips (4,540 Revana credits) while the CR-108 tab's 6 scene-group agents made their own checked set ($44.35); neither saw the other (AI runs wrote no claim, the engine read no tab state); about $89.75 against the 5,340-credit cap, peeak.'s count 4,732; the 13:30 engine run then stopped at the Topaz limit (quote 30, needs about 80) | yes
 2026-11-28 16:30 | GitHub <github account>/peeak-beta (new, public); tools\build_share.py and PEEAK\packaging\build_beta.py (OUT %USERPROFILE%\peeak-beta, no EXTRAS); PEEAK\peeak_update.py (REPO, _public_releases, _fetch); START_HERE.md, PEEAK\README.md, the Git sync's share-repo line; tests\test_protect.py (PublicRepo); peeak. 1.0.23 | a new public repo made from today's clean copy as one commit; the updater lists and downloads releases with no sign-in (owner-only, sha256 checked), gh only as a fallback; the installer and releases carry no EXTRAS; 1.0.23 also goes to the old private repo so 1.0.21-1.0.22 copies move over | friends who weren't invited saw an empty page (a private repo, one collaborator); the old repo's 23 commits name a strategist, a strategist, the other lead and Creator G in older brain copies, and its releases carried the head editor's own Claude setup | yes
 2026-11-28 20:26 | BETA 0.05 L6.1, STRATEGISTS\ | strategist notes: weekly sweep read 36 shares, 108 new comments | PR-REVISION-04 step 4 | yes
+2026-12-05 03:10 | PEEAK\review_server.py (safe_project, _is_link), in the installed copy (Desktop\peeak\PEEAK) and BETA-01\PEEAK; previews\Batch 44_CR-108 AI v1 (a junction to D:\LAPTOP STORAGE\peeak previews\) | a previews\<project> folder that is itself a link (junction or symlink) may live outside previews\, so an AI job's preview copies stay on PHAT BOI; anything else outside previews\ is still refused; /media/ still serves only an .mp4 right in that folder | CR-108's preview (5 hooks, about 540 MB) got 404 from a PHAT BOI junction; user: "how about let peeak be able to acces the phat boi drive instead of copying everything into the laptop"; check.py ALL PASS (551 tests), live reload served H1-H5; the release is passed to the session that owns it | yes
+2026-12-05 12:10 | PEEAK\peeak_ai.py (finished), BETA-01\PEEAK and the installed copy; the installed review_server.py safe_project fix put back | /api/ai/finished takes the newest folder of the job's batch with FULL videos, before the folder on record, and saves it as the job's folder | CR-108 v2 (DEC WORKS) was recorded with v1's NOV WORKS files; user: "Yes, fix it"; peeak. restarted at 11:55 and the installed copy came back without the 03:10 fix (both CR-108 previews 404 until it was put back); check.py ALL PASS on both copies; both changes need the next release to survive a restart | yes
+2026-12-05 22:06 | BETA 0.05 L6.1, STRATEGISTS\ | strategist notes: weekly sweep read 543 shares, 2076 new comments | PR-REVISION-04 step 4 | yes
 
 ======================================================================
 L8  ARCHIVE
@@ -3934,7 +3939,7 @@ Reference files: read the one the task needs
 | Picking clips for a new script (tagged library, rotation, face fallback) and building a linked CapCut timeline from it | scripts/analysis/pick_clips.py → scripts/capcut_preset/build_from_plan.py; library tags in references/library-index/ |
 | the lead's own edits: what's consistent and what isn't, where his 868 Frame.io notes cluster, and the pre-upload checklist | references/jeremy-style.md |
 | Starting any new ad: what the lead hands over (Concept Name, Notion page, script doc, raws, reference) and the one-command pipeline to a CapCut first draft | references/ad-intake.md; scripts/pipeline/new_ad.py + ad.template.json (B-roll/pop-ups from his own usage: scripts/pipeline/broll_pick.py, references/usage-index/) |
-| AI animation story or song ads: pacing and visual benchmark from Lymphoria (Callum: "make sure our pacing is the same"), 50–56 picture changes/min, the time-ladder structure, characters, captions | references/ai-animation-benchmark-lymphoria.md; QA with scripts/analysis/pace_check.py <export.mp4> |
+| AI animation story or song ads: pacing and visual benchmark from Lymphoria (a strategist: "make sure our pacing is the same"), 50–56 picture changes/min, the time-ladder structure, characters, captions | references/ai-animation-benchmark-lymphoria.md; QA with scripts/analysis/pace_check.py <export.mp4> |
 | Planning any AI ad's visuals: mark every line literal or metaphor, visual metaphors for invisible mechanisms (3 steps + the sound-off test), the 6-beat AI story structure, execution standards (character, look and product locks, camera variety, macro inserts) and the Manly metaphor bank | references/visual-metaphors.md |
 | Rough-cutting raw creator footage: tight A-roll cuts (0 ms in / 30 ms out on the waveform), picking the best take of repeats, dropping fillers, and caption-to-word sync | references/aroll-cutting.md; tools scripts/aroll/rough_cut.py (raw + script → CapCut project, EDL, SRT, decisions log), scripts/aroll/script_cut.py (several full reads + script, one-line size-9 phrase captions synced to cuts; example driver OCT WORK/Batch 40_CR-059…/edit/CR-059_rough_v1/build.py) and scripts/aroll/verify_preview.py (second check: re-hear the render vs captions) |
 | Any AI-generated shot: when to generate at all, how to make it read as real iPhone footage, what to reject | references/ai-look.md |
@@ -4148,7 +4153,7 @@ Batch NN_CR-NNN _<Market>_<Format>_<Funnel>_<Angle>_<Avatar>_<Persona>_<Product>
 | Product | Body Wash, Odor Control Kit |
 | TierA | Priority tier; undefined in any doc |
 | Landing page | Gwp-h-listicle, Gwp-s-listicle, Gwp-c-listicle, Gwp-mof (see text-offer-cta.md) |
-| Strategist | a strategist, a team member, a strategist, a strategist, Callum, a strategist, Elias |
+| Strategist | a strategist, a team member, a strategist, a strategist, a strategist, a strategist, Elias |
 
 Unknown CR numbers stay CR-0XX and are flagged. August names used Batch #NN_CRNNN_…_<length>s_…; the length tag is advisory only.
 
@@ -4514,7 +4519,7 @@ CTA
 - Never end mid-story. Three August VSLs (CR016, CR080, CR088) did, so check the last 5 s of every H file.
 - Price lines must match the offer: CR-021 in-store says "Manly is 60% OFF right now" in a 61% month. Flag these.
 
-Split-frame captions (Frame.io, Callum, 2026-10-18, CR-015 H2 #1)
+Split-frame captions (Frame.io, a strategist, 2026-10-18, CR-015 H2 #1)
 -----------------------------------------------------------------
 - When the picture is a split frame (two panels side by side or stacked), move the caption block to the vertical middle, over the seam, so it can be read. Applies to every Manly ad going forward.
 
@@ -5874,7 +5879,7 @@ D20. AI ANIMATION BENCHMARK
 AI-ANIMATION STORY AND SONG ADS: LYMPHORIA BENCHMARK (FROM CALLUM, 2026-10-19)
 ======================================================================
 
-Callum's note: "Look at how this brand does AI animation storytelling songs — we need to make sure our pacing is the same."
+a strategist's note: "Look at how this brand does AI animation storytelling songs — we need to make sure our pacing is the same."
 
 | | Ad A: story VO | Ad B: song |
 | Brand / product | Ancient Roots, Lymphoria lymphatic drops | same |
@@ -5885,7 +5890,7 @@ Callum's note: "Look at how this brand does AI animation storytelling songs — 
 
 Both were measured with scripts/analysis/pace_check.py, which counts hard and soft cuts with the caption band masked. Lyric timing comes from faster-whisper word stamps.
 
-1. Pacing (the part Callum flagged)
+1. Pacing (the part a strategist flagged)
 -----------------------------------
 
 | | Picture changes / min | Median shot | Longest hold | Picture changes per line |
@@ -6250,7 +6255,7 @@ File links
 2. Edit style (team default)
 ----------------------------
 
-These defaults come from the lead's and Callum's feedback on finished ads. Apply them unless the brief or the editor says otherwise.
+These defaults come from the lead's and a strategist's feedback on finished ads. Apply them unless the brief or the editor says otherwise.
 
 A-roll cuts
 -----------
@@ -6279,7 +6284,7 @@ Captions
 - UGC / authority rough cuts: CapCut System font, size 9, white with a black stroke, no box.
 - One line per caption (about 27 characters or 780 px max). Each line is one phrase or idea.
 - Captions change exactly on the A-roll cuts.
-- Split-frame shots: captions go in the vertical middle of the frame (over the seam), not the lower caption zone. Callum: apply to every ad going forward.
+- Split-frame shots: captions go in the vertical middle of the frame (over the seam), not the lower caption zone. a strategist: apply to every ad going forward.
 - If there is a reference ad, copy its caption style instead. Captions are added in the edit; AI generations never contain caption text.
 - Product shots can cross the safe-zone bottom; put captions in the upper third there.
 - SRT cues can hold 0.4 s past the last word when the next gap is over 1 s, so a line doesn't sit over the next scene.
@@ -6298,7 +6303,7 @@ Reviewer visual rules (Frame.io)
 - Filler or abstract shots come back with "??".
 - These are defaults. A job can decide otherwise (Midnight Oak chose green goo for chemicals; CR-015's brief made chemical dots pink). The job's decision stands.
 
-AI animation pacing (Callum's bar)
+AI animation pacing (a strategist's bar)
 ----------------------------------
 - Benchmark: Ancient Roots' Lymphoria ads. Target 50–56 picture changes per minute (Lymphoria measures 52–56; median shot about 0.9 s).
 - No hold over 3 s.
@@ -6536,7 +6541,7 @@ CR-015 — Billionaire kid vs normal kid (3D Pixar twin-timeline, ~4:40 narrator
 - Script vs label conflict: the "throw it out if it says fragrance" line clashes with Manly's own label ("Natural Fragrance (Essential Oils)"). Raise this kind of conflict with the strategist.
 - Competitor bottles: use the real ones the editor supplies as refs (Old Spice Swagger, Dove Men+Care Extra Fresh, AXE Dark Temptation, Native Sea Salt & Cedar). On competitor back labels highlight only "Fragrance"; no false paraben or phthalate claims.
 - Hooks v2 went literal, phrase by phrase, rather than brief-led. Missing transformations (cribs never becoming beds) were fixed with start and end frames.
-- Callum's H2 round produced the split-frame-captions-in-the-middle rule and a cut on "parabens".
+- a strategist's H2 round produced the split-frame-captions-in-the-middle rule and a cut on "parabens".
 - Most generation lessons in section 4 (playbook, filters, labels, no local motion) come from this job.
 
 CR-016
@@ -7802,4 +7807,7 @@ Edit the live notes, not this copy. Notes hold setup facts, job status and revie
 - [GitHub brain repo](github-brain-repo.md) — private <github account>/manly-beta-brain; synced daily at 5 pm by manly-daily-sync; store changes during the day, don't sync each one
 - [Pics.io access](picsio-connector.md) — connector for search and preview; tools\picsio_get.py for full downloads
 - [Chrome connected](chrome-extension-pending.md) — Chrome connected 2026-11-18; Drive files over 10 MB download through a Chrome tab (drive.usercontent link), the connector lists folders
-- [Frame.io comment check](frameio-revision-watch.md) — task paused since 2026-11-25
+- [Frame.io comment check](frameio-revision-watch.md) — task paused since 2026-11-25, peeak. reads every In Review / In Revision share about once a minute; via f.io share links; reports notes; fixes on go to REVISION, versioned v2/v3 (C-70/92/93 used _revised)
+- [Jellyfin parked](jellyfin-parked.md) — on hold until better hardware; setup notes saved for a retry
+- [Decide by analysis](decide-by-analysis.md) — craft choices (zoom, framing, trims) are the editor's to make by studying the take; ask only what a person must decide
+- [One render tool](render-job-tool.md) — new clip jobs use t

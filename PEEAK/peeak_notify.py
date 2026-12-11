@@ -36,11 +36,10 @@ WHAT = {"start_job": "Start job", "start_ai_job": "AI ad", "job_tab": "Job tab",
 
 
 def jload(p, default=None):
-    try:
-        with open(p, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return default
+    """For showing things: a busy file is read again for ~2 s (peeak_store.read). A read-change-save uses peeak_store's strict
+    read instead (2026-12-04)."""
+    import peeak_store
+    return peeak_store.read(p, default)
 
 
 def jsave(p, obj):
@@ -124,8 +123,10 @@ def _busy(ctx, code):
         return False
 
 
-def _add(items, ev, quiet):
-    """Into the feed (only tick() writes it). A "key" makes an event once-only."""
+def _add(items, ev, quiet, pings=None):
+    """Into the feed (only tick() writes it). A "key" makes an event once-only.
+    pings: a list to put the phone line in, sent by the caller once the feed is saved (a failed save pings nothing, so the
+    next look's retry doesn't ping twice); None sends it at once."""
     key = ev.get("key")
     if key and any(i.get("key") == key for i in items):
         return
@@ -148,12 +149,20 @@ def _add(items, ev, quiet):
         it["key"] = key
     items.append(it)
     if it["chime"] and ev.get("tg") is not False:          # what pings on the PC also goes to the phone (Telegram, if set up)
-        try:
-            import peeak_telegram
-            peeak_telegram.send(it["title"] + (f"\n{it['text']}" if it["text"] else ""))
-        except Exception:
-            pass
+        line = it["title"] + (f"\n{it['text']}" if it["text"] else "")
+        if pings is None:
+            _tg(line)
+        else:
+            pings.append(line)
     time.sleep(0.002)                                      # ids stay unique and in order
+
+
+def _tg(line):
+    try:
+        import peeak_telegram
+        peeak_telegram.send(line)
+    except Exception:
+        pass
 
 
 # ---------- what peeak. sees by itself (each detector: (ctx, its last state) -> (its state now, events)) ----------
@@ -393,8 +402,17 @@ DETECTORS = [("notes", det_notes, 0), ("requests", det_requests, 0), ("runs", de
 
 def tick(ctx):
     """One look at everything; new events go into the feed. ctx["catchup"]: the first look after peeak. starts, so what
-    happened while it was closed is listed without a ping storm."""
-    st = jload(STATE, {}) or {}
+    happened while it was closed is listed without a ping storm.
+    The detectors' state and the feed are read strictly (2026-12-04): a read that failed for a moment gave {} here, and the
+    save at the end wiped the feed, or made every detector see everything as new (a ping storm). A file that stays busy
+    raises (peeak_store.Busy): this look is skipped and the next one, 5 s later, does it."""
+    import peeak_store
+    with peeak_store.locked(STATE), peeak_store.locked(FEED):
+        return _tick(ctx, peeak_store.load_strict(STATE, {}) or {})
+
+
+def _tick(ctx, st):
+    import peeak_store
     events, t = [], time.time()
     for name, fn, every in DETECTORS:
         if every and t - (st.get("t") or {}).get(name, 0) < every:
@@ -406,13 +424,10 @@ def tick(ctx):
         except Exception as e:
             st["errors"] = ((st.get("errors") or []) + [f"{now()} {name}: {type(e).__name__}: {e}"[:300]])[-10:]
         st.setdefault("t", {})[name] = t
-    inbox = []
+    inbox, taken = [], []
     for p in sorted(glob.glob(os.path.join(INBOX, "*.json"))):
-        e = jload(p, None)
-        try:
-            os.remove(p)
-        except OSError:
-            continue
+        e = jload(p, None)                                  # post() swaps each one in whole: None is a broken one
+        taken.append(p)
         if isinstance(e, dict) and e.get("title"):
             try:                                            # an old one (peeak. was closed): listed, no ping
                 old = time.time() - time.mktime(time.strptime(e.get("at") or now(), "%Y-%m-%d %H:%M:%S")) > 1800
@@ -427,14 +442,22 @@ def tick(ctx):
     ends = {e["job"] for e in inbox if e.get("src") == "peeak" and e.get("level") in ("done", "ask", "warn") and e.get("job")}
     events = [e for e in events if not (e.get("round") and e.get("job") in ends)]
     inbox = [e for e in inbox if e.get("src") == "peeak" or e.get("level") not in ("done", "new") or not _busy(ctx, e["job"])]
+    pings = []
     if events or inbox:
-        fd = jload(FEED, {}) or {}
+        fd = peeak_store.load_strict(FEED, {}) or {}
         items = fd.get("items") or []
         for e in events:
-            _add(items, e, bool(ctx.get("catchup")))
+            _add(items, e, bool(ctx.get("catchup")), pings)
         for e in inbox:
-            _add(items, e, False)
+            _add(items, e, False, pings)
         fd["items"] = items[-KEEP:]
         jsave(FEED, fd)
     jsave(STATE, st)
+    for p in taken:                                         # only once they're in the saved feed: a failed save loses none
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+    for line in pings:                                      # the phone last: a save that failed above repeats no ping
+        _tg(line)
     return len(events) + len(inbox)

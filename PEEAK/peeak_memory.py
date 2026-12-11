@@ -9,8 +9,11 @@ Claude remembers too: peeak. keeps a live journal (journal()) in Claude's own me
 (~\.claude\projects\<BETA-01>\memory\peeak-journal.md), listed in MEMORY.md, so every Claude session in BETA-01 knows what is
 going on in peeak. right now: what's running, what's waiting for the user, what just happened, per job.
 
-Store: %APPDATA%\peeak\memory\jobs\<code>.json = {"code", "title", "strategist", "facts": {...}, "events": [{at, kind, text}]}
-(the newest MAX_EVENTS kept) and %APPDATA%\peeak\memory\feed.json = the newest FEED_MAX events of all jobs. This PC's only,
+Store: %APPDATA%\peeak\memory\jobs\<batch>_<code>.json (e.g. batch44_CR-036.json) = {"code", "title", "strategist", "facts": {...},
+"events": [{at, kind, text}]} (the newest MAX_EVENTS kept). Per batch AND code (2026-12-04): codes repeat across batches, and one
+<code>.json mixed Batch 44's and Batch 48's CR-036. A job whose batch isn't known keeps <code>.json, as every job did before; the
+first record with the batch takes that file over when it is this batch's (its title names this batch or none), so nothing is lost.
+%APPDATA%\peeak\memory\feed.json = the newest FEED_MAX events of all jobs. This PC's only,
 like the lessons; nothing goes to GitHub or PHAT BOI. Only plain text about the work is kept: never keys or passwords.
 """
 import json, os, re, threading, time
@@ -23,7 +26,8 @@ MAX_EVENTS, FEED_MAX = 200, 300
 MAX_JOURNAL = 10000                     # characters
 KINDS = ("build", "revision", "answer", "note", "lesson", "qa", "ask", "edit", "status", "other")
 _LOCK = globals().get("_LOCK", threading.Lock())
-_J = globals().get("_J", {"t": 0, "timer": None})
+_J = globals().get("_J", {"t": 0, "timer": None})
+
 
 def _replace(tmp, dst, tries=40):
     """os.replace that waits out Windows' "Access is denied" while another thread or program has dst open for a moment
@@ -54,8 +58,60 @@ def _code(code):
     return c if re.fullmatch(r"(?:CR|C)-\d{1,5}", c) else None
 
 
-def _path(code):
-    return os.path.join(ROOT, "jobs", f"{code}.json")
+def _path(code, batch=None):
+    return os.path.join(ROOT, "jobs", f"{batch}_{code}.json" if batch else f"{code}.json")
+
+
+def _batch(code, title):
+    """The job's batch from its title or project name ("Batch 44_CR-036 ..." -> "batch44"), when it names this code."""
+    import peeak_key as K
+    return K.batch(title) if title and K.code(title) == code else None
+
+
+def _batches(c):
+    """{batch: path} of this code's batch files."""
+    import peeak_key as K
+    out = {}
+    try:
+        names = os.listdir(os.path.join(ROOT, "jobs"))
+    except OSError:
+        return out
+    for n in names:
+        if n.endswith(".json") and "_" in n and K.code(n) == c and n[:-5].split("_", 1)[1].upper() == c:
+            out[n[:-5].split("_", 1)[0].lower()] = os.path.join(ROOT, "jobs", n)
+    return out
+
+
+def _old_is(c, b):
+    """The code-only file (from before batches were kept) belongs to batch b: its title names b, or no batch at all."""
+    p = _path(c)
+    if not os.path.isfile(p):
+        return False
+    t = (_load(p, {}) or {}).get("title")
+    return _batch(c, t) in (b, None)
+
+
+def _where(c, title=None):
+    """The file this job's memory is in: its batch's, else (for a batch) the code-only file when that one is this batch's.
+    Without a batch: the only batch's file while one batch has the code, else the code-only file (never another batch's)."""
+    b = _batch(c, title)
+    if b:
+        p = _path(c, b)
+        return p if os.path.isfile(p) or not _old_is(c, b) else _path(c)
+    bs = _batches(c)
+    if len(bs) == 1 and not os.path.isfile(_path(c)):
+        return next(iter(bs.values()))
+    return _path(c)
+
+
+def _migrate(c, b):
+    """Before the first record with batch b: the code-only file becomes this batch's when it is this batch's (kept whole)."""
+    old, new = _path(c), _path(c, b)
+    if b and not os.path.isfile(new) and _old_is(c, b):
+        try:
+            _replace(old, new)
+        except OSError:
+            pass
 
 
 def _read_or_keep(p):
@@ -97,12 +153,17 @@ def _clean(t, n=600):
     return t if len(t) <= n else t[: n - 1] + "…"
 
 
-def job(code):
-    """A job's memory (empty when peeak. has none yet)."""
+def job(code, title=None):
+    """A job's memory (empty when peeak. has none yet). title: its Notion name or project, for its batch; without one, two
+    batches of the code give only what was kept without a batch."""
     c = _code(code)
     if not c:
         return {"code": None, "events": [], "facts": {}}
-    return _load(_path(c), {"code": c, "title": None, "strategist": None, "facts": {}, "events": []})
+    return _load(_where(c, title), {"code": c, "title": None, "strategist": None, "facts": {}, "events": []})
+
+
+class _Same(Exception):
+    """The same event as the job's last one: record() saves nothing."""
 
 
 def record(code, kind, text, title=None, strategist=None, **facts):
@@ -113,31 +174,42 @@ def record(code, kind, text, title=None, strategist=None, **facts):
         return None
     kind = kind if kind in KINDS else "other"
     ev = {"at": now(), "kind": kind, "text": text}
+    b = _batch(c, title)
+    import peeak_store
+    # read-change-save strictly (review 2026-12-04): a busy file raises peeak_store.Busy and nothing is saved (every caller
+    # already catches it), a broken one comes back from its .bak; never a failed read's empty memory saved over the job's
     with _LOCK:
-        d = job(c)
-        if title:
-            d["title"] = str(title)[:200]
-        if strategist:
-            d["strategist"] = str(strategist)[:60]
-        for k, v in facts.items():
-            if v not in (None, "", [], {}):
-                d.setdefault("facts", {})[k] = v if isinstance(v, (int, float, bool)) else _clean(v, 300)
-        last = (d.get("events") or [])[-1:] or [None]
-        if last[0] and last[0].get("kind") == kind and last[0].get("text") == text:
+        _migrate(c, b)
+        try:
+            with peeak_store.edit(_where(c, title), {"code": c, "title": None, "strategist": None, "facts": {}, "events": []}) as d:
+                if title:
+                    d["title"] = str(title)[:200]
+                if strategist:
+                    d["strategist"] = str(strategist)[:60]
+                for k, v in facts.items():
+                    if v not in (None, "", [], {}):
+                        d.setdefault("facts", {})[k] = v if isinstance(v, (int, float, bool)) else _clean(v, 300)
+                last = (d.get("events") or [])[-1:] or [None]
+                if last[0] and last[0].get("kind") == kind and last[0].get("text") == text:
+                    raise _Same()          # kept once: nothing is saved
+                d.setdefault("events", []).append(ev)
+                d["events"] = d["events"][-MAX_EVENTS:]
+        except _Same:
             return None
-        d.setdefault("events", []).append(ev)
-        d["events"] = d["events"][-MAX_EVENTS:]
-        _save(_path(c), d)
-        feed = _load(os.path.join(ROOT, "feed.json"), [])
-        feed.append(dict(ev, code=c))
-        _save(os.path.join(ROOT, "feed.json"), feed[-FEED_MAX:])
+        try:
+            with peeak_store.edit(os.path.join(ROOT, "feed.json"), [], kind=list) as feed:
+                feed.append(dict(ev, code=c, **({"batch": b} if b else {})))
+                del feed[:-FEED_MAX]
+        except peeak_store.Busy:           # the job's own memory has it; the all-jobs feed skips this one
+            pass
     journal_soon()
     return ev
 
 
-def digest(code, n=25, limit=2500):
-    """What peeak. remembers about a job, for a worker prompt: the facts, then the newest n events (oldest first). "" if none."""
-    d = job(code)
+def digest(code, n=25, limit=2500, title=None):
+    """What peeak. remembers about a job, for a worker prompt: the facts, then the newest n events (oldest first). "" if none.
+    title: the job's Notion name or project, so it's this batch's memory."""
+    d = job(code, title)
     evs = d.get("events") or []
     if not evs and not d.get("facts"):
         return ""
@@ -171,6 +243,7 @@ def jobs():
             d = _load(os.path.join(ROOT, "jobs", n), {})
             evs = d.get("events") or []
             out.append({"code": d.get("code"), "title": d.get("title"), "strategist": d.get("strategist"),
+                        "batch": (n[:-5].split("_", 1)[0].lower() if "_" in n else None),
                         "last": evs[-1] if evs else None, "events": len(evs)})
     return sorted(out, key=lambda j: (j["last"] or {}).get("at") or "", reverse=True)
 

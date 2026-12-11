@@ -139,11 +139,22 @@ def drafts_root():
         return root
 
 
-def draft_touch(code):
+def _this_job(paths, code, title=None):
+    """The paths (job folders, CapCut projects) whose names are this job: the exact code (a glob "*CR-05*" also took CR-050),
+    and the title's batch when there is one (2026-12-04, peeak_key.py). Newest-first order is kept."""
+    import peeak_key as K
+    c, b = K.code(code), K.batch(title)
+    hits = [p for p in paths if K.code(os.path.basename(p)) == c]
+    if b:
+        return [p for p in hits if K.batch(os.path.basename(p)) == b] or [p for p in hits if K.batch(os.path.basename(p)) is None]
+    return hits
+
+
+def draft_touch(code, title=None):
     """When the job's CapCut projects last changed: the editor's fix rounds write there, not in the job folder (2026-11-21,
     CR-111 round 1: the job folder was quiet for 25 min while the editor worked on the project)."""
     mt = 0
-    for d in glob.glob(os.path.join(drafts_root(), f"*{code}*")):
+    for d in _this_job(glob.glob(os.path.join(drafts_root(), f"*{code}*")), code, title):
         for n in ("draft_content.json", "draft_info.json", "draft_meta_info.json"):
             try:
                 mt = max(mt, os.path.getmtime(os.path.join(d, n)))
@@ -153,16 +164,18 @@ def draft_touch(code):
 
 
 import peeak_paths as _paths
-WORK = _paths.work_root()   # BETA 0.05 folder.work: <batch>_<code>
 MAX_ROUNDS = 3                         # BETA 0.05 studio.max_rounds
 
 
-def job_folder(code):
-    """The job's work folder: the new-job watch's prepped folder, else <folder.work>\\*_<code> (the newest batch of that code)."""
-    folder = next((v.get("folder") for v in ((jload(WATCH, {}) or {}).get("prepped") or {}).values() if v.get("code") == code), None)
+def job_folder(code, title=None):
+    """The job's work folder: the new-job watch's prepped folder, else <folder.work>\\*_<code>. With the job's title, only its
+    batch's folder (2026-12-04: codes repeat across batches); without one, the newest batch of that code (what's shown)."""
+    preps = [v.get("folder") for v in ((jload(WATCH, {}) or {}).get("prepped") or {}).values() if v.get("code") == code and v.get("folder")]
+    folder = next(iter(_this_job(preps, code, title)), None)
     if folder and os.path.isdir(folder):
         return folder
     found = [p for p in _paths.job_dirs(code) if os.path.isdir(p)]     # month folders too (friends' bug report, 2026-12-01)
+    found = _this_job(found, code, title)
     return found[0] if found else None
 
 
@@ -181,13 +194,13 @@ def _strat_done(st, i):
     return "CLEAN" in head and "MUST" not in head.split("CLEAN", 1)[0][-200:]
 
 
-def studio_steps(code):
+def studio_steps(code, title=None):
     """How far a build is by its studio steps (the BETA-01 tab, 2026-11-21: "count the studio steps, not elapsed time"):
     each round rN gets editor.md (the editor's part), qc_report.md (the machine check and previews) and strategist\\strategist.md
     (the strategist); a list of changes starts another round, up to studio.max_rounds; then the quality checker writes
     qc_final\\quality_checker.md, and Claude's "Job ready" ping ends it. (step, of, words) or None when there's no studio yet.
     A new round makes the bar step back a little, as the plan grows."""
-    folder = job_folder(code)
+    folder = job_folder(code, title)
     st = os.path.join(folder, "_analysis", "studio") if folder else ""
     if not st or not os.path.isdir(st):
         return None
@@ -259,7 +272,7 @@ def _bp():
     return _BP["mod"]
 
 
-def build_steps(code):
+def build_steps(code, title=None):
     """A build's exact steps from the files each step leaves (tools\\build_progress.py scan(), BETA-01 2026-11-23: the user
     wants "no delays, no waiting time or guessing" and "the sub steps ... any progress in the progress bar"). A dict
     {step: finished, of, progress: step/of exactly, current, done, steps:[{id,label,done}]}; studio_steps is the fallback
@@ -269,19 +282,19 @@ def build_steps(code):
     # step's file lands, because that change clears it
     watched = isinstance(TOUCH, dict) and TOUCH.get("__on")
     key = (TOUCH.get(code), TOUCH.get("*")) if watched else int(time.time() // 5)
-    hit = _STEPS.get(code)
+    hit = _STEPS.get((code, title))
     if hit and hit[0] == key:
         return hit[1]
-    res = _build_steps(code)
-    _STEPS[code] = (key, res)
+    res = _build_steps(code, title)
+    _STEPS[(code, title)] = (key, res)
     return res
 
 
 _STEPS = {}
 
 
-def _build_steps(code):
-    folder = job_folder(code)
+def _build_steps(code, title=None):
+    folder = job_folder(code, title)
     if folder:
         try:
             m = _bp()
@@ -293,7 +306,7 @@ def _build_steps(code):
                             "steps": [{"id": s.get("id"), "label": s.get("label"), "done": bool(s.get("done")), "at": s.get("at")} for s in r.get("steps") or []]}
         except Exception:
             pass
-    ss = studio_steps(code)
+    ss = studio_steps(code, title)
     if not ss:
         return None
     return {"step": ss[0] - 1, "of": ss[1], "progress": (ss[0] - 1) / ss[1], "current": ss[2], "all_done": False, "steps": None}
@@ -302,11 +315,11 @@ def _build_steps(code):
 TOUCH = None   # set by review_server: {code: when Windows last reported a change for it, "__on": True} (peeak_watch.py)
 
 
-def last_touch(code, now):
+def last_touch(code, now, title=None):
     """When anything in the job's folder (or its CapCut projects) last changed, or None if unknown. With the file watcher
     on, its own timestamp is the answer; the folder is walked only once, for a job that hasn't changed since peeak. started
     (2026-11-23, "runs smoothly": walking every running job's folder every 20 s cost CPU all day)."""
-    folder = job_folder(code)
+    folder = job_folder(code, title)
     if not folder:
         return None
     watched = isinstance(TOUCH, dict) and TOUCH.get("__on")
@@ -322,7 +335,7 @@ def last_touch(code, now):
                     mt = max(mt, os.path.getmtime(os.path.join(root, n)))
                 except OSError:
                     pass
-        mt = max(mt, draft_touch(code) or 0)                 # and the job's CapCut projects
+        mt = max(mt, draft_touch(code, title) or 0)                 # and the job's CapCut projects
         _LAST[folder] = (now, mt or None)
     return _LAST[folder][1]
 
@@ -347,7 +360,7 @@ def waiting_on_user(feed, code, since):
     return None
 
 
-def build_state(feed, code, since, quiet_from, now, label):
+def build_state(feed, code, since, quiet_from, now, label, title=None):
     """A build in progress: (done, failed, text, stalled), or None when it ended long ago or ran past BUILD_MAX_S. It ends on
     Claude's "Job ready" (or a warning); it waits on you after Claude's "ask" if nothing has moved since; and it's stalled
     when its folders have been quiet for STALL_S with no render of its own running."""
@@ -358,9 +371,9 @@ def build_state(feed, code, since, quiet_from, now, label):
         return None
     if now - since > BUILD_MAX_S:
         return None
-    steps = build_steps(code)    # the exact steps from the files each step leaves, or None (no folder yet)
+    steps = build_steps(code, title)    # the exact steps from the files each step leaves, or None (no folder yet)
     text, stalled = (steps["current"] if steps else "Building it: " + label[:120]), 0
-    touched = last_touch(code, now)
+    touched = last_touch(code, now, title)
     ask = waiting_on_user(feed, code, since)
     asked = ts(ask.get("at")) if ask else None
     if asked and (not touched or touched < asked + 30):   # Claude asked and nothing has moved since: it waits on you
@@ -429,7 +442,7 @@ def requests(requests_dir, now, feed=None):
                 text = f"Claude is on it in tab “{r['tab']['name']}”" + (f", under your “{r['mother']}” tab" if r.get("mother") else "")
                 taken = ts(r.get("running_at")) or taken     # its clock starts when the tab starts, not when the card went up
         elif r["kind"] == "start_job" and st == "done" and code:   # the brief is written; the build cooks on until Claude says it's ready
-            s = build_state(feed, code, taken, ts(r.get("done_at")) or 0, now, r.get("reply") or "the brief is written")
+            s = build_state(feed, code, taken, ts(r.get("done_at")) or 0, now, r.get("reply") or "the brief is written", job.get("title"))
             if s is None:
                 continue
             done, failed, text, stalled, steps = s

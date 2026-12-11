@@ -88,7 +88,7 @@ $(".logo").onclick = () => showHome(true);
 // user, 2026-11-22: "everytime i open peeak. it doesnt open automatically in the player or the reviewer instead open it on
 // the menu screen": every load starts on the menu, also a reload whose address still names a project. Only the update
 // banner's own reload (it carries &f=, the frame you were on) comes back to the player.
-if (q.get("home") === "1" || window.__peeakHome || !q.get("f")) showHome(true);
+if (q.get("home") === "1" || !q.get("f")) showHome(true);
 api("/api/build").then(b => { if (b.version) document.querySelectorAll(".hcver").forEach(e => e.textContent = `peeak. ${b.version}`); }).catch(() => {});   // the credit's version
 // ---------- the Media tab (user, 2026-11-20: "connect peeak. to pics.io, higssfield ... in case the revisions also need new
 // b-rolls or ai generated content"): the media bin (Library: every B-roll source in one search, js/15-library.js), Pics.io
@@ -167,7 +167,7 @@ async function medReqs() {
     res.innerHTML = assets.length ? assets.map((a, i) => `<div class="prow"><div class="hjm"><div class="mnm" title="${esc(a.name)}">${esc(a.name)}</div>
         <div class="mmeta">${esc(((a.collections || [])[0] || {}).path || "").replace("/root/", "")}</div></div>
         ${MED.got[a.id] ? `<button class="btn primary" data-see="${i}">Preview</button>` : `<button class="btn" data-get="${i}">Get it</button>`}
-        ${a.asset_url ? `<a class="hlink" href="${esc(a.asset_url)}" target="_blank">Pics.io</a>` : ""}</div>`).join("")
+        ${a.asset_url ? `<a class="hlink" href="${esc(safeUrl(a.asset_url))}" target="_blank">Pics.io</a>` : ""}</div>`).join("")
       : last && last.status === "done" ? '<div class="hempty">Claude found nothing for that.</div>' : "";
     res.querySelectorAll("[data-get]").forEach(b => b.onclick = async () => {
       const a = assets[+b.dataset.get]; b.disabled = true; b.textContent = "Getting…";

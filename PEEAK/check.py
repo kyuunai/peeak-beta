@@ -60,9 +60,12 @@ def server():
         port = 8765
     base = f"http://127.0.0.1:{port}"
     try:
-        urllib.request.urlopen(base + "/api/jobs", timeout=5).read()
+        b = json.loads(urllib.request.urlopen(base + "/api/build", timeout=5).read())
     except Exception:
         return part("endpoints", True, "skipped: peeak. isn't running")
+    there = (b or {}).get("home")              # never check another copy's server (the installed peeak. while this is the source)
+    if not there or os.path.normcase(os.path.abspath(there)) != os.path.normcase(HERE):
+        return part("endpoints", True, f"skipped: the peeak. on port {port} is another copy ({there or 'an older one'})")
     bad, slow = [], []
     for u in GETS:
         t = time.time()

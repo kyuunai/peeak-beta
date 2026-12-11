@@ -329,6 +329,8 @@ kbd{font:calc(11px * var(--ts)) ui-monospace,Consolas,monospace;border:1px solid
 #range{font:calc(12px * var(--ts)) ui-monospace,Consolas,monospace;color:var(--open)}
 #nclip{font-size:calc(12px * var(--ts));color:var(--strong);text-transform:none;letter-spacing:0}
 #empty{padding:40px;text-align:center;color:var(--muted)}
+#noprev{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:var(--muted);font-size:calc(13px * var(--ts));z-index:2}
+#left.noproj .ctl,#left.noproj #split,#left.noproj #lanes,#left.noproj #rail{display:none}
 .sheet{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:var(--scrim);z-index:60}
 .sheet.show{display:flex}
 .sheet .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 20px;width:min(780px,94vw);max-height:88vh;overflow:auto;box-shadow:0 12px 40px var(--shadow)}

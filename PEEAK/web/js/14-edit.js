@@ -76,7 +76,8 @@ function editPanel(sec, c) {
   if (ap) ap.onclick = async () => {
     if (!confirm("Write these edits into the CapCut project V1 (a snapshot is kept), then re-render the previews?")) return;
     ap.disabled = true; const r = await send("/api/edit");
-    if (!r || r.error || r.ok === false) { ap.disabled = false; return toast("Not applied: " + ((r && r.error) || ""), 6000); }
+    if (!r) { ap.disabled = false; return; }   // send() already said why (more than one timeline)
+    if (r.error || r.ok === false) { ap.disabled = false; return toast("Not applied: " + (r.error || ""), 6000); }
     toast("Applying: the previews re-render when it's written", 4000);
     editWatch(EDIT.proj);
   };

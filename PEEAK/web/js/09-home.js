@@ -2,8 +2,12 @@
 // Opens first in the app (?home=1) and from the peeak. logo. The login is asked once per PC and editor (remembered in
 // localStorage "peeak.login"); the editor is saved through tools\set_editor.py, so Claude's tools follow the same one.
 const HOME = { ed: null, list: null, timer: null, reqTimer: null };
-const homeLogin = () => { if (FIRSTRUN) return FR.login; try { return JSON.parse(localStorage.getItem("peeak.login") || "null"); } catch (e) { return null; } };
-const setLogin = v => { if (FIRSTRUN) { FR.login = v; return; } if (v) localStorage.setItem("peeak.login", JSON.stringify(v)); else localStorage.removeItem("peeak.login"); };
+// the login is kept by the server too (peeak_wizard.py "login"): localStorage belongs to one port, and peeak. moves to another
+// port when 8765 is taken, which used to log you out and send you back through setup (2026-12-04)
+const homeLogin = () => { if (FIRSTRUN) return FR.login; let v = null; try { v = JSON.parse(localStorage.getItem("peeak.login") || "null"); } catch (e) {}
+  return v || (HOME.wzs && HOME.wzs.login ? { id: HOME.wzs.login, at: 0 } : null); };
+const setLogin = v => { if (FIRSTRUN) { FR.login = v; return; } if (v) localStorage.setItem("peeak.login", JSON.stringify(v)); else localStorage.removeItem("peeak.login");
+  wzSave({ login: v ? v.id : null }); };
 // a Notion user id typed where the name goes (a team member's bug report, 2026-12-01: the name was once saved as the id)
 const isNotionId = s => /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i.test(String(s || "").trim());
 const NOT_ID = "That's a Notion user ID, not a name: type your name as it shows in the Editor column";
@@ -30,7 +34,10 @@ function hTitle(title, code) {
 }
 function showHome(on = true) {
   $("#home").classList.toggle("show", on);
-  if (on) { v.pause(); if (!HOME.shownAt) HOME.shownAt = Date.now(); homeLoad(); nudgeNotion("menu"); drawGreeting(true); setTimeout(loadControl, 0); }   // after the whole script has loaded (CTL lives in 12-control.js) else { clearInterval(HOME.timer); clearTimeout(HOME.reqTimer); }
+  // loadControl after the whole script has loaded (CTL lives in 12-control.js). The else was inside that comment until
+  // 2026-12-04, so leaving the menu never stopped its timers.
+  if (on) { v.pause(); if (!HOME.shownAt) HOME.shownAt = Date.now(); homeLoad(); nudgeNotion("menu"); drawGreeting(true); setTimeout(loadControl, 0); }
+  else { clearInterval(HOME.timer); clearTimeout(HOME.reqTimer); }
 }
 // coming back to peeak. (window focus, the menu): Notion is read again if the last read is over 2 min old, and the job
 // list redraws when the answer is in (a read takes about 30 s), so a Status changed in Notion shows without waiting
@@ -49,16 +56,20 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 async function homeLoad() {
   try { HOME.ed = await api("/api/editor"); } catch (e) { HOME.ed = { editor: null }; }
   try { const b = await api("/api/build"); $("#hver").textContent = b.version || ""; document.querySelectorAll(".hcver").forEach(e => e.textContent = b.version ? `peeak. ${b.version}` : ""); } catch (e) {}
+  const onScreen = HOME.wz.active && $("#hlogin .wz");
+  if (!onScreen) await wzLoad();             // the setup as the server keeps it (peeak_wizard.py): after a reload or a restart too
   const cur = HOME.ed.editor, lg = homeLogin();
   const loggedIn = cur && lg && lg.id === cur.id;
-  $("#home").classList.toggle("login", !loggedIn); $("#home").classList.toggle("menu", !!loggedIn);
   drawNotionTile();
-  if (HOME.wz.active || (!loggedIn && !cur && !HOME.ed.default)) {   // a first run: the welcome
+  if (HOME.wz.active || (!loggedIn && !cur && !HOME.ed.default)) {   // a first run, or a setup not finished yet: the welcome
+    // the setup screen, whatever the login says (2026-12-04: the menu class went on first and hid a setup still under way)
+    $("#home").classList.add("login"); $("#home").classList.remove("menu");
     // already on screen (peeak. brought forward mid-setup: a second launch, tray ▸ Open peeak.): it stays where it is
-    // (fresh-install test, 2026-12-04: it went back to the first page and lost "Let Claude handle it")
-    if (HOME.wz.active && $("#hlogin .wz")) return;
-    HOME.wz.active = true; return HOME.wz.auto ? drawAuto() : drawWelcome();
+    if (onScreen) return;
+    if (!HOME.wz.active) { HOME.wz.active = true; wzSave({ active: true }); }
+    return HOME.wz.auto ? drawAuto() : drawWelcome();
   }
+  $("#home").classList.toggle("login", !loggedIn); $("#home").classList.toggle("menu", !!loggedIn);
   if (!loggedIn) return drawLogin();
   HOME.first = cur.name.split(" ")[0]; drawGreeting();
   loadSetup();   // the Setup tile says if this PC still needs something (a friend's first run)
@@ -70,9 +81,63 @@ async function homeLoad() {
 // your B-roll folder, phone pings, done. Each step can be skipped; Setup's Get started list shows what's left. ----------
 const WZ_STEPS = ["hi", "claude", "me", "frameio", "broll", "phone", "done"];
 HOME.wz = { active: false, step: 0, data: {} };
-function wzStart(step) { HOME.wz.active = true; HOME.wz.step = step || 0; $("#home").classList.add("login"); $("#home").classList.remove("menu"); drawWelcome(); }
+// the setup's state lives on the server (peeak_wizard.py, 2026-12-04 root-cause fix): it used to be only in this page's memory
+// and its boxes, so a redraw, a reload (tray ▸ Restart, the page's own refresh after an update) or another port lost the
+// checklist, what was typed, and "Let Claude handle it". The page reads it at load and writes every change as it happens.
+const WZ_MAP = { name: "name", fio: "fio", broll: "broll", picked: "picked", prev: "prev", signed: "signed", fioOk: "fio_ok", brollOk: "broll_ok", tgOk: "tg_ok" };
+async function wzLoad() {
+  let s = {};
+  try { s = await api("/api/setup/wizard"); } catch (e) { return; }   // unreadable: keep what this page has
+  HOME.wzs = s || {};
+  const W = HOME.wz;
+  W.active = !!s.active; W.auto = !!s.auto; W.step = Math.max(0, Math.min(WZ_STEPS.length - 1, +s.step || 0));
+  W.data = {};
+  for (const [k, sk] of Object.entries(WZ_MAP)) if (s[sk] != null) W.data[k] = s[sk];
+}
+function wzSave(patch) {     // patch in the page's names (fioOk) or the server's (fio_ok), both accepted; nothing in the preview
+  const out = {};
+  for (const [k, v] of Object.entries(patch || {})) out[WZ_MAP[k] || k] = v === undefined ? null : v;
+  HOME.wzs = Object.assign(HOME.wzs || {}, out);
+  return api("/api/setup/wizard", out).catch(() => null);
+}
+const WZ_TYPED = {};
+function wzTyped(k, v) {     // a box being typed in: kept on the server half a second after the last key
+  HOME.wz.data[k] = v; clearTimeout(WZ_TYPED[k]);
+  WZ_TYPED[k] = setTimeout(() => wzSave({ [k]: v || null }), 500);
+}
+function wzGo(step) { HOME.wz.step = step; wzSave({ step }); }
+// "not you?": the wrong person goes again on the server too (it stayed saved as the editor, so a reload said
+// "Continue as <them>" and the jobs read were theirs). The editor from before the pick comes back, or none.
+async function wzNotMe() {
+  const W = HOME.wz, prev = W.data.prev && (!W.data.picked || W.data.prev.id !== W.data.picked.id) ? W.data.prev : null;
+  const r = await api("/api/editor", prev ? { name: prev.name, id: prev.id, email: prev.email || "" } : { clear: true }).catch(x => ({ ok: false, error: x.message }));
+  if (!r.ok) { toast(r.error || "Couldn't undo that", 4000); return false; }
+  HOME.ed = Object.assign(HOME.ed || {}, { editor: r.editor || null });
+  W.data.picked = null; W.data.prev = null; W.data.name = "";
+  setLogin(null);
+  await wzSave({ picked: null, prev: null, name: null });
+  return true;
+}
+async function wzPicked(u) {  // you said yes to who you are: saved as the editor now, with who was saved before (for "not you?")
+  const before = HOME.ed && HOME.ed.editor;
+  const r = await api("/api/editor", { name: u.name, id: u.id, email: u.email || "" }).catch(x => ({ ok: false, error: x.message }));
+  if (!r.ok) { toast(r.error || "Couldn't save you as the editor", 4000); return false; }
+  HOME.ed = Object.assign(HOME.ed || {}, { editor: r.editor || u });
+  const W = HOME.wz;
+  if (!W.data.picked) W.data.prev = before && before.id !== u.id ? before : null;
+  W.data.picked = u; W.data.name = u.name;
+  await wzSave({ picked: u, prev: W.data.prev || null, name: u.name });
+  return true;
+}
+function wzKnown() {         // "already found you": someone is saved as the editor before this setup asked (a reinstall, set up
+  const W = HOME.wz, e = HOME.ed && HOME.ed.editor;   // peeak), so the step shows them with "not you?" instead of asking again
+  if (!W.data.picked && e) { W.data.picked = { id: e.id, name: e.name, email: e.email || "" }; W.data.prev = null; wzSave({ picked: W.data.picked, prev: null }); }
+}
+function wzStart(step) { HOME.wz.active = true; HOME.wz.step = step || 0; HOME.wz.auto = false; wzSave({ active: true, step: HOME.wz.step, auto: false });
+  $("#home").classList.add("login"); $("#home").classList.remove("menu"); drawWelcome(); }
 async function wzFinish() {
   HOME.wz.active = false;
+  await wzSave({ active: false, finished: new Date().toISOString().slice(0, 19).replace("T", " ") });
   if (FULL && !FR.demoT0) FR.demoT0 = Date.now();   // ▶ Preview ▸ A full run: the made-up work starts now
   const ed = (await api("/api/editor").catch(() => ({}))).editor;
   if (ed) { setLogin({ id: ed.id, at: Date.now() }); HOME.tab = "new"; try { localStorage.setItem("peeak.hometab", "new"); } catch (e) {} }
@@ -80,6 +145,7 @@ async function wzFinish() {
 }
 function drawWelcome() {
   const W = HOME.wz, k = WZ_STEPS[W.step], box = $("#hlogin");
+  if (k === "me") wzKnown();
   const dots = WZ_STEPS.slice(1, -1).map((s, i) => `<i class="${i + 1 < W.step ? "done" : i + 1 === W.step ? "on" : ""}"></i>`).join("");
   const nav = (next, opts = {}) => `<div class="wzbar">${W.step > 0 ? '<button class="btn" data-wz="back">← Back</button>' : ""}<span class="grow"></span>
     ${opts.skip ? `<button class="btn" data-wz="skip">${opts.skip}</button>` : ""}${next ? `<button class="btn primary" data-wz="next"${opts.dis ? " disabled" : ""}>${next}</button>` : ""}</div>`;
@@ -97,7 +163,7 @@ function drawWelcome() {
   else if (k === "me") body = `<div class="wzemoji">🙋</div><h2>Who are you on Notion?</h2>
       <p>Type your name the way it shows in the <b>Editor</b> column of your job board. peeak. finds you, so there's no ID to look up.</p>
       <div class="row"><input ${fld} id="wzname" placeholder="e.g. Sam" value="${esc(W.data.name || "")}" autocomplete="off"><button class="btn primary" id="wzfind">Find me</button></div>
-      <div id="wzfound" class="wzfound">${W.data.picked ? `<div class="wzok">✓ ${esc(W.data.picked.name)}${W.data.picked.email ? ` · ${esc(W.data.picked.email)}` : ""}</div>` : ""}</div>
+      <div id="wzfound" class="wzfound">${W.data.picked ? `<div class="wzok">✓ ${esc(W.data.picked.name)}${W.data.picked.email ? ` · ${esc(W.data.picked.email)}` : ""} <a href="#" class="hlink" id="wznot">not you?</a></div>` : ""}</div>
       <details class="wzmore"><summary>Know your Notion user ID? Paste it instead</summary><div class="row" style="margin-top:6px"><input ${fld} id="wzid" placeholder="8-4-4-4-12 characters"><button class="btn" id="wzidok">Use it</button></div></details>
       ${nav("Next →", { dis: !W.data.picked })}`;
   else if (k === "frameio") body = `<div class="wzemoji">🎞️</div><h2>Your Frame.io project</h2>
@@ -121,7 +187,8 @@ function drawWelcome() {
       <div class="wzbar"><button class="btn" data-wz="back">← Back</button><span class="grow"></span><button class="btn primary hbig" style="width:auto;margin:0" id="wzgo">Open peeak. →</button></div>`;
   box.innerHTML = `<div class="wz">${k !== "hi" && k !== "done" ? `<div class="wzdots">${dots}<span>Step ${W.step} of ${WZ_STEPS.length - 2}</span></div>` : ""}${body}</div>`;
   box.querySelectorAll("input").forEach(i => i.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") { const b = box.querySelector("#wzfind, #wzidok") && i.id === "wzname" ? $("#wzfind") : i.id === "wzid" ? $("#wzidok") : box.querySelector('[data-wz="next"]'); if (b && !b.disabled) b.click(); } }));
-  const go = d => { W.step = Math.max(0, Math.min(WZ_STEPS.length - 1, W.step + d)); drawWelcome(); };
+  const go = d => { wzGo(Math.max(0, Math.min(WZ_STEPS.length - 1, W.step + d))); drawWelcome(); };
+  [["wzname", "name"], ["wzfio", "fio"], ["wzpath", "broll"]].forEach(([id, key]) => { const i = $("#" + id); if (i) i.addEventListener("input", () => wzTyped(key, i.value)); });
   box.querySelectorAll("[data-wz]").forEach(b => b.onclick = async () => {
     const a = b.dataset.wz;
     if (a === "back") return go(-1);
@@ -129,17 +196,17 @@ function drawWelcome() {
     if (k === "frameio" && $("#wzfio").value.trim()) {
       const v = $("#wzfio").value.trim(), r = await api("/api/engine/settings", { settings: { frameio_project_url: v } }).catch(x => ({ ok: false, error: x.message }));
       if (!r.ok || !r.settings.frameio_project_url) { $("#wzfiomsg").className = "hmsg bad"; $("#wzfiomsg").textContent = r.error || "That isn't a Frame.io project link (https://next.frame.io/project/…)"; return; }
-      W.data.fio = v; W.data.fioOk = true;
+      W.data.fio = v; W.data.fioOk = true; wzSave({ fio: v, fioOk: true });
     }
     if (k === "broll" && $("#wzpath").value.trim()) {
       const v = $("#wzpath").value.trim(), r = await api("/api/media/folders", { folders: [v] }).catch(x => ({ ok: false, error: x.message }));
       if (r.ok === false || r.error) { $("#wzbmsg").className = "hmsg bad"; $("#wzbmsg").textContent = r.error || "peeak. can't open that folder"; return; }
-      W.data.broll = v; W.data.brollOk = true;
+      W.data.broll = v; W.data.brollOk = true; wzSave({ broll: v, brollOk: true });
     }
     go(1);
   });
   if (k === "claude") {
-    const show = s => { W.data.signed = !!(s && s.signed_in); $("#wzcl").innerHTML = W.data.signed ? '<span class="wzok">✓ Signed in to Claude</span>' : s && s.found === false ? "Claude Code isn't installed on this PC yet: the peeak. installer can add it." : "Not signed in yet.";
+    const show = s => { const was = !!W.data.signed; W.data.signed = !!(s && s.signed_in); if (was !== W.data.signed) wzSave({ signed: W.data.signed }); $("#wzcl").innerHTML = W.data.signed ? '<span class="wzok">✓ Signed in to Claude</span>' : s && s.found === false ? "Claude Code isn't installed on this PC yet: the peeak. installer can add it." : "Not signed in yet.";
       const nx = box.querySelector('[data-wz="next"]'); if (nx) nx.disabled = !W.data.signed; $("#wzsign").parentElement.style.display = W.data.signed ? "none" : ""; };
     api("/api/worker/auth?fresh=1").then(show).catch(() => show(null));
     $("#wzsign").onclick = async () => {
@@ -152,11 +219,8 @@ function drawWelcome() {
     };
   }
   if (k === "me") {
-    const pick = async u => {
-      const r = await api("/api/editor", { name: u.name, id: u.id, email: u.email || "" }).catch(x => ({ ok: false, error: x.message }));
-      if (!r.ok) return toast(r.error || "Couldn't save you as the editor", 4000);
-      W.data.picked = u; W.data.name = u.name; drawWelcome();
-    };
+    const pick = async u => { if (await wzPicked(u)) drawWelcome(); };     // a person you clicked: that's your yes
+    if ($("#wznot")) $("#wznot").onclick = async e => { e.preventDefault(); if (await wzNotMe()) drawWelcome(); };
     $("#wzfind").onclick = async () => {
       const name = $("#wzname").value.trim(); W.data.name = name;
       if (name.length < 2) return toast("Type at least 2 letters of your name", 2200);
@@ -180,15 +244,17 @@ function drawWelcome() {
     $("#wztsave").onclick = async () => { const r = await api("/api/telegram", { token: $("#wztok").value }).catch(x => ({ ok: false, error: x.message })); $("#wztok").value = "";
       tm(r.ok ? `Saved: bot ${r.telegram.bot || ""}. Now send it one message, then press Test.` : "Telegram: " + (r.error || "didn't work"), r.ok); };
     $("#wzttest").onclick = async () => { const r = await api("/api/telegram/test", {}).catch(x => ({ ok: false, error: x.message }));
-      if (r.ok) W.data.tgOk = true; tm(r.ok ? "✓ Sent a test to your phone" : "Telegram: " + (r.error || "didn't work"), r.ok); };
+      if (r.ok) { W.data.tgOk = true; wzSave({ tgOk: true }); } tm(r.ok ? "✓ Sent a test to your phone" : "Telegram: " + (r.error || "didn't work"), r.ok); };
   }
   if (k === "done") $("#wzgo").onclick = wzFinish;
-  if (k === "hi") $("#wzauto").onclick = () => { W.auto = true; drawAuto(); };
+  if (k === "hi") $("#wzauto").onclick = () => { W.auto = true; wzSave({ auto: true }); drawAuto(); };
 }
 // "✨ Let Claude handle it" (2026-11-23): one live checklist. The friend signs in and says who they are; peeak.'s server
 // finds the B-roll library, checks the connections and sets the defaults (POST /api/autosetup), and the rows fill in.
+let autoPollT = null;   // the one /api/autosetup poll: each redraw of drawAuto would otherwise start another chain
 function drawAuto() {
   const W = HOME.wz, box = $("#hlogin");
+  clearTimeout(autoPollT);
   box.innerHTML = `<div class="wz"><div class="wzemoji">✨</div><h2>Claude is setting you up</h2>
     <p class="muted">Two things need you: signing in, and saying who you are. Claude does the rest.</p>
     <div class="wzlist">
@@ -199,25 +265,35 @@ function drawAuto() {
         <div id="arfound" class="wzfound"></div></div></div>
       <div class="wzrow" id="ar-broll"><span class="wzst">○</span><div class="wzrt"><b>Your B-roll library</b><div class="wzd">After you sign in</div></div></div>
       <div class="wzrow" id="ar-connect"><span class="wzst">○</span><div class="wzrt"><b>Your connections</b><div class="wzd">After you sign in</div></div></div>
+      <div class="wzrow" id="ar-boards"><span class="wzst">○</span><div class="wzrt"><b>Your job boards in Notion</b><div class="wzd">After you sign in</div></div></div>
       <div class="wzrow" id="ar-defaults"><span class="wzst">○</span><div class="wzrt"><b>Good defaults</b><div class="wzd">After you sign in</div></div></div>
       <div class="wzrow opt" id="ar-fio"><span class="wzst">☆</span><div class="wzrt"><b>Your Frame.io project</b> <span class="muted" style="font-size:12px">optional now · it needs your own project link</span>
-        <div class="row" style="margin-top:6px"><input class="wzin" id="arfio" placeholder="https://next.frame.io/project/…"><button class="btn" id="arfiosave">Save</button></div></div></div>
+        <div class="row" style="margin-top:6px"><input class="wzin" id="arfio" placeholder="https://next.frame.io/project/…" value="${esc(W.data.fio || "")}"><button class="btn" id="arfiosave">Save</button></div></div></div>
     </div>
     <div class="wzbar"><button class="btn" data-ar="back">← Back</button><span class="grow"></span><button class="btn primary" id="argo" disabled>Open peeak. →</button></div></div>`;
   box.querySelectorAll("input").forEach(i => i.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") (i.id === "arname" ? $("#arfind") : $("#arfiosave")).click(); }));
+  $("#arname").addEventListener("input", () => wzTyped("name", $("#arname").value));     // kept while you type (peeak_wizard.py)
+  $("#arfio").addEventListener("input", () => wzTyped("fio", $("#arfio").value));
+  wzKnown();                  // someone already saved as the editor: shown as found, with "not you?"
   const row = (id, st, txt) => { const r = $("#ar-" + id); if (!r) return; r.querySelector(".wzst").textContent = st; r.querySelector(".wzd").innerHTML = txt; r.classList.toggle("ok", st === "✓"); };
   const ready = () => { $("#argo").disabled = !(W.data.signed && W.data.picked); };
   let started = false;
   const poll = async () => {
     const s = await api("/api/autosetup").catch(() => null); if (!s || !$("#ar-broll")) return;
-    for (const k of ["broll", "connect", "defaults"]) { const x = (s.steps || {})[k]; if (x) row(k, x.state === "running" ? "⏳" : x.ok ? "✓" : x.ok === null ? "–" : "!", esc(x.detail || "")); }
-    if (s.state === "running") setTimeout(poll, 1500);
+    for (const k of ["broll", "connect", "boards", "defaults"]) { const x = (s.steps || {})[k]; if (x) row(k, x.state === "running" ? "⏳" : x.ok ? "✓" : x.ok === null ? "–" : "!", esc(x.detail || "")); }
+    clearTimeout(autoPollT); if (s.state === "running") autoPollT = setTimeout(poll, 1500);
     else if (s.state === "failed") row("defaults", "!", esc(s.error || "Something went wrong: finish in Setup"));
   };
+  // drawn again (a reload, peeak. brought forward): a setup that already ran or runs is shown, never started over (2026-12-04:
+  // every redraw wiped the rows and asked Claude about the connections again)
   const begin = async () => { if (started) return; started = true;
-    ["broll", "connect", "defaults"].forEach(k => row(k, "⏳", "Working…"));
-    await api("/api/autosetup", {}).catch(() => null); poll(); };
-  const signed = s => { W.data.signed = !!(s && s.signed_in);
+    const now = await api("/api/autosetup").catch(() => null);
+    if (!now || !["running", "done"].includes(now.state)) {
+      ["broll", "connect", "boards", "defaults"].forEach(k => row(k, "⏳", "Working…"));
+      await api("/api/autosetup", {}).catch(() => null);
+    }
+    poll(); };
+  const signed = s => { const was = !!W.data.signed; W.data.signed = !!(s && s.signed_in); if (was !== W.data.signed) wzSave({ signed: W.data.signed });
     row("claude", W.data.signed ? "✓" : "○", W.data.signed ? "Signed in" : s && s.found === false ? "Claude Code isn't on this PC yet: the peeak. installer adds it" : "One click: your browser opens, sign in there, then come back");
     $("#arsign").style.display = W.data.signed ? "none" : ""; $("#arfind").disabled = !W.data.signed; ready(); if (W.data.signed) begin(); };
   api("/api/worker/auth?fresh=1").then(signed).catch(() => signed(null));
@@ -229,16 +305,12 @@ function drawAuto() {
     W.poll = setInterval(async () => { n++; if (!$("#ar-claude") || n > 90) return clearInterval(W.poll);
       const s = await api("/api/worker/auth?fresh=1").catch(() => null); if (s && s.signed_in) { clearInterval(W.poll); signed(s); } }, 3000);
   };
-  const pick = async u => {
-    const r = await api("/api/editor", { name: u.name, id: u.id, email: u.email || "" }).catch(x => ({ ok: false, error: x.message }));
-    if (!r.ok) return toast(r.error || "Couldn't save you as the editor", 4000);
-    shown(u);
-  };
+  const pick = async u => { if (await wzPicked(u)) shown(u); };     // only on your click: never saved without your yes
   const shown = u => {
-    W.data.picked = u; W.data.name = u.name;
     row("me", "✓", `${esc(u.name)}${u.email ? " · " + esc(u.email) : ""} <a href="#" class="hlink" id="arnot">not you?</a>`);
     $("#ar-me .row").style.display = "none"; $("#arfound").innerHTML = "";
-    $("#arnot").onclick = e => { e.preventDefault(); W.data.picked = null; $("#ar-me .row").style.display = ""; row("me", "○", "Your name as in the Editor column of your job board"); ready(); };
+    $("#arnot").onclick = async e => { e.preventDefault(); if (!(await wzNotMe())) return;
+      $("#arname").value = ""; $("#ar-me .row").style.display = ""; row("me", "○", "Your name as in the Editor column of your job board"); ready(); };
     ready();
   };
   $("#arfind").onclick = async () => {
@@ -249,8 +321,9 @@ function drawAuto() {
     const r = await api("/api/notion/findme", { name }).catch(x => ({ ok: false, error: x.message }));
     $("#arfind").disabled = false;
     if (!r.ok || !r.users.length) { row("me", "!", esc(!r.ok ? r.error || "Couldn't look you up" : "Nobody by that name: try your first name only")); return; }
-    if (r.users.length === 1) return pick(r.users[0]);
-    row("me", "?", "Which one is you?");
+    // one match is asked too, never saved by itself (2026-12-04: a wrong single match was saved at once; "not you?" then left
+    // it saved). Your click on the person is the yes, as set_editor.py's own steps say.
+    row("me", "?", r.users.length > 1 ? "Which one is you?" : "Is this you? Click it to say yes");
     $("#arfound").innerHTML = r.users.map((u, i) => `<button class="wzuser" data-u="${i}"><b>${esc(u.name)}</b><span>${esc(u.email || "no email shown")}</span></button>`).join("");
     $("#arfound").querySelectorAll("[data-u]").forEach(b => b.onclick = () => pick(r.users[+b.dataset.u]));
   };
@@ -258,9 +331,11 @@ function drawAuto() {
     const v = $("#arfio").value.trim(); if (!v) return;
     const r = await api("/api/engine/settings", { settings: { frameio_project_url: v } }).catch(x => ({ ok: false, error: x.message }));
     if (!r.ok || !r.settings.frameio_project_url) return toast("That isn't a Frame.io project link (https://next.frame.io/project/…)", 4000);
-    W.data.fioOk = true; $("#ar-fio .wzst").textContent = "✓"; $("#ar-fio .row").style.display = "none"; toast("Saved", 1500);
+    W.data.fio = v; W.data.fioOk = true; wzSave({ fio: v, fioOk: true }); fioDone(); toast("Saved", 1500);
   };
-  box.querySelector('[data-ar="back"]').onclick = () => { W.auto = false; W.step = 0; drawWelcome(); };
+  const fioDone = () => { $("#ar-fio .wzst").textContent = "✓"; $("#ar-fio .row").style.display = "none"; };
+  if (W.data.fioOk) fioDone();               // drawn again: a saved link shows as saved, not ☆ unsaved
+  box.querySelector('[data-ar="back"]').onclick = () => { W.auto = false; W.step = 0; wzSave({ auto: false, step: 0 }); drawWelcome(); };
   $("#argo").onclick = wzFinish;
   if (W.data.picked) shown(W.data.picked);   // drawn again: who you are was already found and saved
 }
@@ -327,7 +402,7 @@ async function drawStanding(box) {
        <input id="sawhen" style="${fld}" placeholder="When… (e.g. a strategist asks for a clip the library doesn't have)">
        <input id="saans" style="${fld};margin-top:6px" placeholder="Then… (what to do)">
        <div class="row" style="margin-top:6px;gap:8px;align-items:center"><select id="sascope" style="${fld};width:auto"><option value="all">everywhere</option><option value="strategist">only a strategist</option><option value="job">only a job</option></select>
-         <input id="saval" style="${fld};width:180px;display:none" placeholder="a strategist · or CR-111"><button class="btn primary" id="saadd">Add</button></div></div></div>` +
+         <input id="saval" style="${fld};width:180px;display:none" placeholder="a strategist · or Batch 44_CR-111"><button class="btn primary" id="saadd">Add</button></div></div></div>` +
     (s.answers || []).map((a, i) => `<div class="hjob" style="--i:${i}"><div class="hjm"><span class="hjc">${esc(a.id)}</span><span class="tag">${esc(scopeTag(a))}</span>${a.uses ? `<span class="tag">used ${a.uses}×</span>` : ""}
         <div class="hjt" style="white-space:normal;color:var(--text)">When ${esc(a.when.charAt(0).toLowerCase() + a.when.slice(1))} → ${esc(a.answer)}</div>
         <div class="hsub" style="margin-top:2px">${esc(a.source || "")}</div></div>
@@ -353,7 +428,7 @@ async function drawStanding(box) {
     row.innerHTML = `<div class="hjm" style="width:100%"><span class="hjc">${esc(a.id)}</span>
       <input data-e="when" style="${fld};margin-top:6px" value="${esc(a.when)}"><input data-e="answer" style="${fld};margin-top:6px" value="${esc(a.answer)}">
       <div class="row" style="margin-top:6px;gap:8px"><select data-e="scope" style="${fld};width:auto"><option value="all">everywhere</option><option value="strategist">only a strategist</option><option value="job">only a job</option></select>
-      <input data-e="value" style="${fld};width:180px" value="${esc(a.value || "")}" placeholder="a strategist · or CR-111"><button class="btn primary" data-save>Save</button><button class="btn" data-cancel>Cancel</button></div></div>`;
+      <input data-e="value" style="${fld};width:180px" value="${esc(a.value || "")}" placeholder="a strategist · or Batch 44_CR-111"><button class="btn primary" data-save>Save</button><button class="btn" data-cancel>Cancel</button></div></div>`;
     row.querySelector('[data-e="scope"]').value = a.scope;
     row.querySelector("[data-cancel]").onclick = again;
     row.querySelector("[data-save]").onclick = async () => {
@@ -371,12 +446,14 @@ async function drawStanding(box) {
     const i = +b.dataset.qgo, q = qs[i], text = box.querySelector(`[data-qa="${i}"]`).value.trim();
     if (!text) return toast("Write your answer first", 2500);
     const sc = box.querySelector(`[data-qsc="${i}"]`).value;
+    // "only this job" is its batch AND code (the server keeps "Batch 44_CR-036"): codes repeat across batches
+    const jobVal = q => (jkBatch(q.title) && jkCode(q.title) === jkCode(q.code)) ? q.title : q.code;
     const r = await api("/api/engine/answer", { kind: q.kind, key: q.key, answer: text, always: box.querySelector(`[data-qalw="${i}"]`).checked,
-      scope: sc, value: sc === "job" ? q.code : sc === "strategist" ? strat(q.title) : null }).catch(x => ({ error: x.message }));
+      scope: sc, value: sc === "job" ? jobVal(q) : sc === "strategist" ? strat(q.title) : null }).catch(x => ({ error: x.message }));
     if (!r.ok) return toast(r.error || "Couldn't send it", 4000);
     toast(r.saved ? `Thanks: it runs again, and ${r.saved.id} is saved as a standing answer` : "Thanks: it runs again with your answer", 4000);
     if (r.suggest && confirm("You've answered this way before. Make it a standing answer, so peeak. stops asking?"))
-      await api("/api/standing/add", { when: q.question.slice(0, 300), answer: text, scope: sc, value: sc === "job" ? q.code : sc === "strategist" ? strat(q.title) : null }).catch(() => {});
+      await api("/api/standing/add", { when: q.question.slice(0, 300), answer: text, scope: sc, value: sc === "job" ? jobVal(q) : sc === "strategist" ? strat(q.title) : null }).catch(() => {});
     again();
   });
 }
@@ -505,11 +582,11 @@ function drawNudges() {
   if (fresh.length) out.push({ icon: "💬", cls: "hot", text: fresh.length === 1 ? `A new comment dropped on Frame.io for ${fresh[0].code} (${fresh[0].frameio.comments} on v${fresh[0].frameio.version})`
     : `New Frame.io comments on ${fresh.map(j => j.code).join(", ")}`, act: "fio", tab: fresh.some(j => j.kind === "revision") ? "revision" : fresh[0].kind });
   // 2 a project that isn't done: notes still open on its newest version
-  const newest = {};
-  (PROJECTS || []).forEach(p => { const m = /(C-\d+|CR-\d+)/.exec(p.name); if (m && (!newest[m[1]] || p.name > newest[m[1]].name)) newest[m[1]] = p; });
-  const open = Object.values(newest).filter(p => p.open > 0).sort((a, b) => b.open - a.open);
-  if (open.length) { const code = /(C-\d+|CR-\d+)/.exec(open[0].name)[1];
-    out.push({ icon: "✎", text: `${code} ${verLabel(open[0].name)} isn't done yet: ${open[0].open} open note${open[0].open > 1 ? "s" : ""} to send to Claude`, act: "open", project: open[0].name }); }
+  const names = (PROJECTS || []).map(p => p.name), newest = new Map();   // each job's newest version (its batch and code, jkNewest)
+  jobs.forEach(j => { const n = jkNewest(names, j.code, j.title), p = n && PROJECTS.find(x => x.name === n); if (p) newest.set(n, { p, code: j.code || jkCode(n) }); });
+  const open = [...newest.values()].filter(x => x.p.open > 0).sort((a, b) => b.p.open - a.p.open);
+  if (open.length) { const { p, code } = open[0];
+    out.push({ icon: "✎", text: `${code} ${verLabel(p.name)} isn't done yet: ${p.open} open note${p.open > 1 ? "s" : ""} to send to Claude`, act: "open", project: p.name }); }
   // 3 what's next
   const fr = by("new"), next = fr.find(j => !j.ai);
   if (next) out.push({ icon: "▶", text: fr.length > 1 ? `${next.code} is up next · ${fr.length} new jobs waiting` : `${next.code} is up next`, act: "tab", tab: "new" });
@@ -657,10 +734,13 @@ function homeDraw() {
     b.classList.toggle("hasready", by(b.dataset.tab).some(j => j.ready && !rvSeen(j)));
     s.textContent = n || ""; if (was !== s.textContent && was !== "") { s.classList.remove("pop"); void s.offsetWidth; s.classList.add("pop"); }
   });
-  const proj = code => (PROJECTS || []).filter(p => p.name.includes(code)).map(p => p.name).sort().pop();   // its newest preview, if any
+  // its newest preview, if any: the exact code and the title's batch (2026-12-04: "includes" took CR-050's for CR-05, and a
+  // text sort took Batch 48's for Batch 44 and v9 over v10)
+  const proj = j => jkNewest((PROJECTS || []).map(p => p.name), j.code, j.title);
+  const ck = j => j.title || j.code;     // the comments box is per job (batch + code), not per code
   let i = 0;
   const row = j => {
-    const f = j.frameio, pv = j.code && proj(j.code);
+    const f = j.frameio, pv = j.code && proj(j);
     return `<div class="hjob${j === next ? " next" : ""}" style="--i:${i++}">
       <div class="hjm"><span class="hjc">${esc(j.code || "Job")}</span>${j === next ? '<span class="tag up">Up next</span>' : ""}${j.ai ? `<span class="tag ai" title="An AI ad: it runs in its own Claude tab, with the AI brain and Revana">AI</span>` : ""}${j.priority ? `<span class="tag">${esc(j.priority)}</span>` : ""}${j.kind === "uploaded" ? `<span class="tag">Uploaded${j.uploaded ? " " + esc(j.uploaded.slice(5)) : ""}</span>` : j.kind !== "new" && (j.label || j.status) ? `<span class="tag" title="What Notion says">${esc(j.label || j.status)}</span>` : ""}${j.work ? `<span class="tag work" title="Being worked on now">${esc(j.work)}</span>` : ""}${f && f.comments ? `<span class="tag" title="${esc(f.uploads.join(", "))}">${f.comments} comment${f.comments === 1 ? "" : "s"} on v${f.version}</span>` : ""}${j.code && HOME.tabs && HOME.tabs[j.code] ? `<span class="tag" title="This job runs in its own Claude tab, under its mother tab in Claude's sidebar">Tab ${esc(HOME.tabs[j.code].name)}</span>` : ""}
         <div class="hjt" title="${esc(j.title)}">${esc(hTitle(j.title, j.code))}</div></div>
@@ -669,17 +749,17 @@ function homeDraw() {
         : j.kind === "new" && pv && !j.ai ? ""     /* already built (it has previews): View below, no Start (user, 2026-11-22) */
         : j.kind === "new" ? (j.build && j.build.state === "failed" ? `<span class="tag warn" title="${esc(j.build.step || "")}">Needs you</span>` : "") + (j.ai ? ((r.engine || {}).ai_jobs ? (j.ai_state && ["quoting", "refs", "generating"].includes(j.ai_state.state)
             ? `<span class="tag" title="${esc(j.ai_state.step || "")}">${j.ai_state.state === "quoting" ? "Quoting (free)" : j.ai_state.state === "refs" ? "Making references" : "Generating"}</span>`
-            : `<button class="btn aiquote" data-aiq="${esc(j.code)}" title="peeak.'s background Claude plans it and prices it on Revana. Free: nothing is generated until you approve the quote in Control">${j.ai_state && j.ai_state.state === "quoted" ? "Quote ready: see Control" : "Get a quote"}</button>`) : "")
+            : `<button class="btn aiquote" data-aiq="${esc(j.code)}" data-aiqu="${esc(j.url || "")}" title="peeak.'s background Claude plans it and prices it on Revana. Free: nothing is generated until you approve the quote in Control">${j.ai_state && j.ai_state.state === "quoted" ? "Quote ready: see Control" : "Get a quote"}</button>`) : "")
             + `<button class="btn aistart" data-start="${esc(j.url)}" title="Opens this AI ad in its own Claude tab: a card in your ${esc(TABS.ai)} tab in Claude, one click">Start in its own tab</button>`
         : (j.prep && j.prep.state === "working" ? `<span class="tag prep" title="${esc(j.prep.step || "")}">Prepping</span>`
             : j.prep && j.prep.state === "done" ? `<span class="tag prep done" title="${esc(j.prep.step || "")}">✓ Prepped</span>` : "")
           + `<button class="btn ${j === next ? "primary" : ""}" data-start="${esc(j.url)}">Start</button>`) : ""}
       ${j.ready ? (() => { const fresh = !rvSeen(j); return `${fresh ? `<span class="tag rvtag">Ready to review</span>` : ""}<button class="btn primary rvbtn${fresh ? " fresh" : ""}" data-rv="${esc(j.code + "|" + j.ready.at)}" data-rvp="${esc(j.ready.project)}" title="${j.ready.what === "revision" ? "The fix is done" : "Built and handed over"} (${esc(j.ready.at.slice(5, 16))}): open ${esc(j.ready.project)} in the player, H1 first">Review</button>`; })()
         : pv && (j.kind !== "new" || (!j.build && !j.ai)) && !(j.build && j.build.state === "done") ? `<button class="btn" data-open="${esc(pv)}" title="Open ${esc(pv)} in the player">${j.kind === "new" ? "View" : "Review"}</button>` : ""}
-      ${j.code && (j.kind === "revision" || (j.kind === "review" && f)) ? `<button class="btn hcmbtn${HOME.cmOpen.has(j.code) ? " on" : ""}" data-cm="${esc(j.code)}" title="The strategist's Frame.io comments, and what peeak. did about each">Comments <span class="hcmar">▾</span></button>` : ""}
+      ${j.code && (j.kind === "revision" || (j.kind === "review" && f)) ? `<button class="btn hcmbtn${HOME.cmOpen.has(ck(j)) ? " on" : ""}" data-cm="${esc(ck(j))}" title="The strategist's Frame.io comments, and what peeak. did about each">Comments <span class="hcmar">▾</span></button>` : ""}
       ${f && f.link && j.kind !== "new" ? `<a class="hlink" href="${esc(safeUrl(f.link))}" target="_blank" title="Open its Frame.io share">Frame.io</a>` : ""}
       ${j.url ? `<a class="hlink" href="${esc(safeUrl(j.url))}" target="_blank">Notion</a>` : ""}</div>` +
-      (j.code && HOME.cmOpen.has(j.code) ? `<div class="hcm" data-cmbox="${esc(j.code)}">${HOME.cm[j.code] ? cmHtml(HOME.cm[j.code]) : '<div class="hsub">Reading the comments…</div>'}</div>` : "");
+      (j.code && HOME.cmOpen.has(ck(j)) ? `<div class="hcm" data-cmbox="${esc(ck(j))}">${HOME.cm[ck(j)] ? cmHtml(HOME.cm[ck(j)]) : '<div class="hsub">Reading the comments…</div>'}</div>` : "");
   };
   const empty = { new: "No new jobs for you right now.", doing: "Nothing being worked on.", review: "Nothing in review right now.", revision: "No revisions waiting.",
     upload: r.source === "notion" ? "Nothing ready for upload." : "Nothing ready for upload in Claude's list (it reads the editing views; ⟳ asks for a fuller one).",
@@ -695,10 +775,11 @@ function homeDraw() {
   if (HOME.animate) { box.classList.remove("anim"); void box.offsetWidth; box.classList.add("anim"); HOME.animate = false; clearTimeout(HOME.animT); HOME.animT = setTimeout(() => box.classList.remove("anim"), 900); }
   box.querySelectorAll("[data-start]").forEach(b => b.onclick = () => startJob(r.jobs.find(j => j.url === b.dataset.start)));
   box.querySelectorAll("[data-aiq]").forEach(b => b.onclick = async () => {   // AI jobs in peeak.: the free quote (peeak_ai.py)
-    const j = r.jobs.find(x => x.code === b.dataset.aiq);
+    // this job (its Notion page, else its batch + code), never the first job with the code: codes repeat across batches
+    const j = r.jobs.find(x => b.dataset.aiqu && x.url === b.dataset.aiqu) || r.jobs.find(x => x.code === b.dataset.aiq && !b.dataset.aiqu);
     if (j && j.ai_state && j.ai_state.state === "quoted") { $("#hctl").scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     b.disabled = true;
-    const res = await api("/api/ai/quote", { code: b.dataset.aiq }).catch(e => ({ ok: false, error: e.message }));
+    const res = await api("/api/ai/quote", { code: b.dataset.aiq, title: j ? j.title : null, url: b.dataset.aiqu || null }).catch(e => ({ ok: false, error: e.message }));
     toast(res.ok ? "Getting a free quote: it shows in Control when it's ready" : "Couldn't: " + (res.error || ""), res.ok ? 3500 : 5000);
     homeJobs(true); loadControl();
   });
@@ -722,7 +803,7 @@ HOME.cmOpen = new Set(); HOME.cm = {}; HOME.cmDet = new Set();
 async function loadCm(code) {
   if (HOME.cmBusy && HOME.cmBusy[code]) return;
   HOME.cmBusy = HOME.cmBusy || {}; HOME.cmBusy[code] = true;
-  try { HOME.cm[code] = await api("/api/jobs/comments?code=" + encodeURIComponent(code)); } catch (e) { HOME.cm[code] = { ok: false, error: e.message }; }
+  try { HOME.cm[code] = await api("/api/jobs/comments?code=" + encodeURIComponent(jkCode(code) || code) + "&title=" + encodeURIComponent(code)); } catch (e) { HOME.cm[code] = { ok: false, error: e.message }; }
   HOME.cmBusy[code] = false;
   const el = document.querySelector(`#hjobs [data-cmbox="${CSS.escape(code)}"]`);
   if (el) { el.innerHTML = cmHtml(HOME.cm[code]); cmWire(el); }
@@ -808,7 +889,7 @@ async function homeReqs() {
   }
   $("#hreq").innerHTML = show ? `<div class="hreq"><b>${what(show)}</b><span class="muted">${state(show)}</span><span class="grow"></span>${show.reply && !show._busy ? `<span class="muted">${esc(show.reply)}</span>` : ""}
       ${show.status === "waiting" ? `<button class="hlink" data-cancel="${esc(show.file)}">Cancel</button>` : ""}</div>` : "";
-  const c = $("#hreq [data-cancel]"); if (c) c.onclick = async () => { await api("/api/jobs/cancel", { file: c.dataset.cancel }); homeReqs(); };
+  const c = $("#hreq [data-cancel]"); if (c) c.onclick = async () => { try { await api("/api/jobs/cancel", { file: c.dataset.cancel }); } catch (e) { toast("Couldn't cancel it: " + e.message, 4000); } homeReqs(); };
   clearTimeout(HOME.reqTimer);
   if (live.length && $("#home").classList.contains("show")) HOME.reqTimer = setTimeout(() => { homeReqs(); if (live.some(r => r.kind === "refresh_jobs")) homeJobs(true); }, 3000);
 }
@@ -838,9 +919,10 @@ function drawNotionBox() {
     if (!r.ok) return msg(r.error || "Notion didn't take the key");
     HOME.ed.key = r.key; drawNotionTile(); drawNotionBox(); msg("Connected.", true); homeJobs();
   };
-  if ($("#hkeyoff")) $("#hkeyoff").onclick = async () => { const r = await api("/api/notion/key", { key: "" }); HOME.ed.key = r.key; drawNotionTile(); drawNotionBox(); homeJobs(); };
+  if ($("#hkeyoff")) $("#hkeyoff").onclick = async () => { const r = await api("/api/notion/key", { key: "" }).catch(e => ({ ok: false, error: e.message })); if (!r.ok) return msg("Couldn't remove the key: " + (r.error || "")); HOME.ed.key = r.key; drawNotionTile(); drawNotionBox(); homeJobs(); };
   drawNotionSignIn();
 }
+let notionWait = null;   // the Connect Notion wait for the sign-in
 async function drawNotionSignIn() {   // peeak_notion_mcp.py: Notion's own MCP server, signed in as the editor (2026-11-26)
   const box = $("#hmcp"); if (!box) return;
   const s = await api("/api/notion/mcp").catch(() => null);
@@ -852,10 +934,11 @@ async function drawNotionSignIn() {   // peeak_notion_mcp.py: Notion's own MCP s
     const r = await api("/api/notion/mcp/connect", {}).catch(e => ({ ok: false, error: e.message }));
     if (!r.ok) return toast("Couldn't start the sign-in: " + (r.error || ""), 6000);
     toast("Notion's page opened in your browser: approve it there, then come back", 8000);
-    let n = 0; const t = setInterval(async () => { n++; const x = await api("/api/notion/mcp").catch(() => null);
-      if ((x && x.connected) || n > 100 || !$("#hmcp")) { clearInterval(t); drawNotionSignIn(); } }, 3000);
+    let n = 0; clearInterval(notionWait);   // one wait at a time, however often Connect is clicked
+    const t = notionWait = setInterval(async () => { n++; const x = await api("/api/notion/mcp").catch(() => null);
+      if ((x && x.connected) || n > 100 || !$("#hmcp")) { clearInterval(t); if (notionWait === t) notionWait = null; drawNotionSignIn(); } }, 3000);
   };
-  if ($("#hmcpoff")) $("#hmcpoff").onclick = async () => { await api("/api/notion/mcp/disconnect", {}); drawNotionSignIn(); };
+  if ($("#hmcpoff")) $("#hmcpoff").onclick = async () => { try { await api("/api/notion/mcp/disconnect", {}); } catch (e) { toast("Couldn't disconnect: " + e.message, 4000); } drawNotionSignIn(); };
 }
 $("#hnotion").onclick = () => { const b = $("#hnotionbox"); b.classList.toggle("show"); if (b.classList.contains("show")) drawNotionBox(); };
 // ---------- Setup: where the Media tab gets its clips, and is this PC ready (a friend's laptop too) ----------
@@ -889,18 +972,27 @@ async function drawGS() {
     ["You on Notion", !!(HOME.ed && HOME.ed.editor), 2, HOME.ed && HOME.ed.editor ? HOME.ed.editor.name : "so peeak. shows your jobs"],
     ["Your Frame.io project", !!((e.settings || {}).frameio_project_url), 3, "where your finished videos go"],
     ["Your B-roll folder", !!(((SETUP.media || {}).roots || []).length || ck(/Pics\.io key/i).ok), 4, "or Pics.io, for picking clips"],
+    // 2026-12-11: peeak.'s own Claude finds the boards' views; this row shows when it couldn't yet, with a button to try again
+    ["Your job boards in Notion", !!(((e.notion || {}).views) || ((e.notion || {}).key)), "boards", ((e.notion || {}).views) ? `${e.notion.views} views` : "peeak. finds them by itself after you sign in"],
     // the mother tabs (2026-11-28): the step friends miss most. Clip jobs always, AI ads when AI jobs are on (Setup ▸ AI jobs)
     ["Your Claude mother tabs", !!tc.ok && (!aiOn || !!ta.ok), "tabs", [`“${tc.tab_name || "Clip jobs"}” ${tc.ok ? "listening" : "not listening yet"}`]
       .concat(aiOn ? [`“${ta.tab_name || "AI ads"}” ${ta.ok ? "listening" : "not listening yet"}`] : []).join(" · ")
-      + (tc.ok && (!aiOn || ta.ok) ? "" : ": in each, type “be the peeak. mother tab”")],
+      + (tc.ok && (!aiOn || ta.ok) ? "" : ": optional (jobs build in peeak. either way); for a Claude tab per job, type “be the peeak. mother tab” in it")],
     ["Pings on your phone", !!(tg.set && tg.chat), 5, "optional · Telegram"]];
-  const done = items.filter(x => x[1]).length, need = items.slice(0, -1).filter(x => !x[1]).length;   // all but the phone pings
+  // all but the optional ones: the mother tabs (jobs build in peeak. without them, 2026-12-11) and the phone pings
+  const done = items.filter(x => x[1]).length, need = items.filter(x => x[2] !== "tabs" && x[2] !== 5 && !x[1]).length;
   el.innerHTML = need === 0
     ? `<div class="hgsi"><span class="m ok">✓</span><b>You're set up</b><span class="muted">${items[items.length - 1][1] ? "" : "· phone pings are still off (optional)"}</span><span class="grow"></span><a href="#" class="hlink" data-gs="0">Open the setup guide</a>${window.__peeakDev === true ? ` · <a href="/?home=1&firstrun=1" class="hlink" title="See peeak. the way a friend does on a brand-new PC (nothing is saved)">Preview the first-time setup</a>` : ""}</div>`
     : `<h3 style="display:flex;align-items:center">Get started <span class="muted" style="font-weight:400;font-size:13px;margin-left:6px">· ${done} of ${items.length} done</span><span class="grow"></span><button class="btn primary" data-gsauto>✨ Let Claude handle it</button></h3>` +
       items.map(([n, ok, st, sub]) => `<div class="hgsi"><span class="m ${ok ? "ok" : "no"}">${ok ? "✓" : "○"}</span><div><div>${n}</div><div class="muted" style="font-size:12px">${esc(sub)}</div></div><span class="grow"></span>${ok ? "" : `<button class="btn${st === 1 ? " primary" : ""}" data-gs="${st}">Set up</button>`}</div>`).join("");
   el.querySelectorAll("[data-gs]").forEach(x => x.onclick = ev => {
     ev.preventDefault();
+    if (x.dataset.gs === "boards") {    // find the job boards now (peeak.'s own Claude, about a minute)
+      x.disabled = true; x.textContent = "Looking…";
+      api("/api/notion/views", {}).catch(err => ({ ok: false, error: err.message })).then(r => {
+        toast(r.ok ? `Found ${r.views.length} job views: your jobs come in at the next read` : "Job boards: " + (r.error || "not found"), 5000); drawGS(); });
+      return;
+    }
     if (x.dataset.gs === "tabs") {      // the mother tabs: their rows below, with the name box and what to type
       const box = document.querySelector('[data-tabname="clip"]');
       if (box) { box.closest(".hcheck").scrollIntoView({ behavior: "smooth", block: "center" }); box.focus(); }
@@ -908,7 +1000,7 @@ async function drawGS() {
     }
     $("#hsetupbox").classList.remove("show"); window.scrollTo(0, 0); wzStart(+x.dataset.gs);
   });
-  el.querySelectorAll("[data-gsauto]").forEach(x => x.onclick = () => { $("#hsetupbox").classList.remove("show"); window.scrollTo(0, 0); wzStart(0); HOME.wz.auto = true; drawAuto(); });
+  el.querySelectorAll("[data-gsauto]").forEach(x => x.onclick = () => { $("#hsetupbox").classList.remove("show"); window.scrollTo(0, 0); wzStart(0); HOME.wz.auto = true; wzSave({ auto: true }); drawAuto(); });
 }
 // Setup ▸ Claude account (user, 2026-11-26: "an option in peeak. where we can change the claude account signed in, or let
 // sync automatically with the current claude account logged in on this laptop"): who peeak. runs on, Switch / Sign in.
@@ -970,7 +1062,7 @@ function drawSetup() {
     <div class="hmsg" id="hfmsg"></div>
     <h3 style="margin-top:20px">Ready on this PC?</h3>
     <div class="hready ${s.ready ? "ok" : "no"}">${s.ready ? "Everything peeak. needs is here." : "Some things are missing below: peeak. opens, but renders, fixes or exports won't work until they're in."}</div>
-    ${s.checks.map(c => `<div class="hcheck"><span class="m ${c.ok ? "ok" : c.need ? "no" : "opt"}">${c.ok ? "✓" : c.need ? "✗" : "–"}</span><div><div>${esc(c.name)}${c.need ? "" : ' <span class="muted" style="font-size:11px">optional</span>'}</div><div class="d">${esc(c.detail)}</div>${c.action === "claude_signin" ? '<button class="btn primary" data-act="claude_signin" style="margin-top:6px">Sign in to Claude</button>' : c.action === "claude_switch" ? '<button class="btn" data-act="claude_switch" style="margin-top:6px">Switch Claude account</button>' : ""}${c.tab ? `<div class="row" style="margin-top:6px"><input type="text" data-tabname="${c.tab}" value="${esc(c.tab_name || "")}" maxlength="40" style="width:200px" aria-label="${c.tab === "ai" ? "AI ads" : "Clip jobs"}: the Claude tab's name"><button class="btn" data-tabsave="${c.tab}">Save name</button></div>` : ""}</div></div>`).join("")}
+    ${s.checks.map(c => `<div class="hcheck"><span class="m ${c.ok ? "ok" : c.need ? "no" : "opt"}">${c.ok ? "✓" : c.need ? "✗" : "–"}</span><div><div>${esc(c.name)}${c.need ? "" : ' <span class="muted" style="font-size:11px">optional</span>'}</div><div class="d">${esc(c.detail)}</div>${c.action === "claude_signin" ? '<button class="btn primary" data-act="claude_signin" style="margin-top:6px">Sign in to Claude</button>' : c.action === "claude_switch" ? '<button class="btn" data-act="claude_switch" style="margin-top:6px">Switch Claude account</button>' : c.action === "workdir" ? `<div class="row" style="margin-top:6px"><input type="text" id="hwork" value="${esc(c.path || "")}" placeholder="e.g. D:\\MANLY WORKS" style="flex:1;min-width:200px" aria-label="Job folders: the folder"><button class="btn" id="hworksave">Save</button></div><div class="hmsg" id="hworkmsg"></div>` : ""}${c.tab ? `<div class="row" style="margin-top:6px"><input type="text" data-tabname="${c.tab}" value="${esc(c.tab_name || "")}" maxlength="40" style="width:200px" aria-label="${c.tab === "ai" ? "AI ads" : "Clip jobs"}: the Claude tab's name"><button class="btn" data-tabsave="${c.tab}">Save name</button></div>` : ""}</div></div>`).join("")}
     <h3 style="margin-top:20px">The engine</h3>
     <div class="muted" style="font-size:13px">What peeak. does by itself in the background. Every change saves straight away.</div>
     <div id="hengine" class="hsub">Loading…</div>
@@ -1029,6 +1121,16 @@ function drawSetup() {
   };
   b.querySelectorAll('[data-act="claude_switch"]').forEach(x => x.onclick = claudeSwitch);
   b.querySelectorAll('[data-act="claude_signin"]').forEach(x => x.onclick = claudeSignIn);
+  if ($("#hworksave")) {     // Setup ▸ Job folders (2026-12-11): where this PC's job folders go
+    const wsave = async () => {
+      const r = await api("/api/setup/workdir", { path: $("#hwork").value }).catch(e => ({ ok: false, error: e.message }));
+      $("#hworkmsg").className = "hmsg " + (r.ok ? "ok" : "bad");
+      $("#hworkmsg").textContent = r.ok ? "Saved: new jobs go in " + r.path : (r.error || "Couldn't save that folder");
+      if (r.ok) setTimeout(loadSetup, 1200);
+    };
+    $("#hworksave").onclick = wsave;
+    $("#hwork").addEventListener("keydown", k => { k.stopPropagation(); if (k.key === "Enter") wsave(); });
+  }
   b.querySelectorAll("[data-tabname]").forEach(x => x.addEventListener("keydown", k => { k.stopPropagation(); if (k.key === "Enter") tabSave(x.dataset.tabname); }));
   b.querySelectorAll("[data-tabsave]").forEach(x => x.onclick = () => tabSave(x.dataset.tabsave));
   const msg = (t, ok) => { $("#hfmsg").textContent = t; $("#hfmsg").className = "hmsg " + (ok ? "ok" : "bad"); };
@@ -1087,7 +1189,9 @@ $("#hrefresh").onclick = async () => {
 const PAGEV = { first: null, pending: false };
 function pageSafeToRefresh() {
   const a = document.activeElement;
-  return $("#home").classList.contains("show") && !(a && ["TEXTAREA", "INPUT", "SELECT"].includes(a.tagName))
+  // never in the middle of the setup (2026-12-04: with you away signing in to Claude in the browser, nothing was focused, so
+  // the page counted as idle and refreshed under the setup)
+  return $("#home").classList.contains("show") && !HOME.wz.active && !(a && ["TEXTAREA", "INPUT", "SELECT"].includes(a.tagName))
     && !document.querySelector("dialog[open], .modal.show");
 }
 async function checkPageVersion() {

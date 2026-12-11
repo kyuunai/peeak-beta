@@ -72,6 +72,7 @@ function demoComments() {
 function frFake(path, body) {
   const p = path.split("?")[0];
   if (p === "/api/editor") {
+    if (body && body.clear) { FR.editor = null; return { ok: true, editor: null }; }
     if (body) { FR.editor = { id: "preview-friend", name: String(body.name || "").trim() || "Your friend", email: "" }; return { ok: true, editor: FR.editor }; }
     return { editor: FR.editor, default: null, key: { set: false } };
   }
@@ -85,6 +86,9 @@ function frFake(path, body) {
   if (p === "/api/worker/signin") { setTimeout(() => { FR.signed = true; }, 4000); return { ok: true }; }
   if (p === "/api/engine/settings" && body) { const u = String((body.settings || {}).frameio_project_url || ""), ok = /^https:\/\/(next|app)\.frame\.io\/[\w\-/]+$/.test(u); if (ok) FR.fio = u; return { ok: true, settings: { frameio_project_url: ok ? u : "" } }; }
   if (p === "/api/media/folders") { FR.broll = ((body || {}).folders || [])[0] || FR.broll; return { ok: true }; }
+  if (p === "/api/setup/wizard") {    // where the setup is: kept in the preview's memory only (nothing is saved)
+    FR.wz = Object.assign(FR.wz || {}, body || {}); return Object.assign({ ok: true }, FR.wz);
+  }
   if (p === "/api/autosetup") {       // the auto setup, pretended: the rows fill in over a few seconds
     if (body && !FR.autoT) FR.autoT = Date.now();
     const s = FR.autoT ? (Date.now() - FR.autoT) / 1000 : -1, st = {};

@@ -92,6 +92,14 @@ def set_editor(run_tool, tools_dir, name, uid, email=None):
     return dict(editor(), ok=True)
 
 
+def clear_editor(run_tool, tools_dir):
+    """No editor saved any more (the setup's "not you?" when nobody was saved before the wrong pick, 2026-12-04)."""
+    code, out, _ = run_tool([os.path.join(tools_dir, "set_editor.py"), "--clear"], timeout=60)
+    if code != 0:
+        return {"ok": False, "error": (out or "")[-400:] or f"set_editor.py --clear ended with {code}"}
+    return dict(editor(), ok=True)
+
+
 # ---------- the Notion key (optional) ----------
 def _key():
     k = (jload(KEY_FILE, {}) or {}).get("key")
@@ -209,7 +217,9 @@ FRAMEIO_WATCH = os.path.join(CLAUDE_DIR, "manly-frameio-watch.json")
 
 
 def frameio(per_share=False):
-    """{job code: {link, upload, comments}} from the Frame.io check (manly-frameio-watch.json: the last comments panel
+    """{job key (peeak_key.label: "batch44|CR-036", "|CR-036" when the share's name has no batch): {link, upload, comments}}
+    (2026-12-04: keyed by the code, the last share read of Batch 44's or Batch 48's CR-036 won; look one up with
+    peeak_key.find(d, title, code)) from the Frame.io check (manly-frameio-watch.json: the last comments panel
     of each upload). Only the newest version's uploads count: comments on them are revisions still to look at.
     per_share: a list instead, one per share, each with its "code" and "job" (the name it was read for)."""
     out = []
@@ -228,7 +238,8 @@ def frameio(per_share=False):
         out.append({"code": code, "job": (j or {}).get("job"), "link": link, "version": top, "uploads": sorted(newest), "comments": count})
     if per_share:
         return out
-    return {f["code"]: {k: f[k] for k in ("link", "version", "uploads", "comments")} for f in out}
+    import peeak_key as K
+    return {K.label_of(f["job"], f["code"]): {k: f[k] for k in ("link", "version", "uploads", "comments")} for f in out}
 
 
 def share_of(j, shares, same_code=1):
@@ -281,11 +292,13 @@ def parse_comments(text):
     return sorted(out, key=lambda c: c["n"])
 
 
-def comments(code):
+def comments(code, title=None):
     """Every strategist comment on a job's newest Frame.io uploads, each with what peeak. did about it (the note made
     from it: done with its reply, open, or waiting), plus the engine's round (user 2026-11-23: "a drop down button on every
     single job going through revision, showing all the comments done by the strategist in frame.io")."""
+    import peeak_key as K
     code = str(code or "").upper()
+    b = K.batch(title)            # the job's batch (2026-12-04): codes repeat across batches, and each has its own share
     try:
         import peeak_engine
         w = peeak_engine.fio_watch(FRAMEIO_WATCH)
@@ -293,14 +306,17 @@ def comments(code):
         w = jload(FRAMEIO_WATCH, {}) or {}
     link, ups = None, {}
     for lk, j in (w.get("jobs") or {}).items():
-        if code_of((j or {}).get("job")) == code and (j or {}).get("uploads"):
+        if K.code((j or {}).get("job")) == code and (j or {}).get("uploads") and (not b or K.batch(j.get("job")) in (b, None)):
             link, ups = lk, j["uploads"]
     if not ups:
         return {"ok": True, "code": code, "comments": [], "note": "peeak. hasn't read this job's Frame.io share yet"}
     top, newest = newest_uploads(ups)
     notes = {}                                   # (upload name, #n) -> the peeak. note made from that comment
-    for nf in glob.glob(os.path.join(HERE, "previews", f"*{code} *", "notes.json")) + glob.glob(os.path.join(HERE, "previews", f"*{code}_*", "notes.json")):
+    found = glob.glob(os.path.join(HERE, "previews", f"*{code} *", "notes.json")) + glob.glob(os.path.join(HERE, "previews", f"*{code}_*", "notes.json"))
+    for nf in found:
         proj = os.path.basename(os.path.dirname(nf))
+        if K.code(proj) != code or (b and K.batch(proj) not in (b, None)):
+            continue
         for n in jload(nf, []) or []:
             m = re.match(r"^fio\|(.+)\|#(\d+)$", str(n.get("source") or ""))
             if m:
@@ -329,23 +345,29 @@ def comments(code):
     rnd = None
     try:
         import peeak_engine
-        for r in (peeak_engine._state().get("revisions") or {}).values():
-            if r.get("code") == code:
-                res = r.get("result") or {}
-                rnd = {"state": r.get("state"), "step": r.get("step"), "round": res.get("round"), "secs": r.get("secs"),
-                       "needs_you": res.get("needs_you"), "decided": res.get("decided") or [], "project": res.get("project"),
-                       "waiting_since": r.get("last_change")}
+        mine = [r for r in (peeak_engine._state().get("revisions") or {}).values()
+                if K.match(K.label_of(r.get("title"), r.get("code")), title, code)]     # this batch's round only
+        if not b and len({K.batch(r.get("title")) for r in mine} - {None}) > 1:
+            mine = []                    # two batches' rounds and no title to tell them apart: neither, never a guess
+        for r in mine:
+            res = r.get("result") or {}
+            rnd = {"state": r.get("state"), "step": r.get("step"), "round": res.get("round"), "secs": r.get("secs"),
+                   "needs_you": res.get("needs_you"), "decided": res.get("decided") or [], "project": res.get("project"),
+                   "waiting_since": r.get("last_change")}
     except Exception:
         pass
     return {"ok": True, "code": code, "link": link, "version": top, "comments": out, "round": rnd, "last_round": last}
 
 
-def jobs_live(editor_id):
+def jobs_live(editor_id, failed=None):
+    """failed: a list the names of the boards that didn't read are added to (_jobs keeps their rows from the last list)."""
     jobs, errors = [], []
+    failed = [] if failed is None else failed
     for b in BOARDS:
         cur = None
         if not b.get("ds"):              # the shared beta ships without the boards' ids (2026-11-21): fill them in BOARDS
             errors.append(f"{b['board']}: no data source id set in peeak_jobs.py BOARDS")
+            failed.append(b["board"])
             continue
         try:
             for _ in range(20):
@@ -361,15 +383,20 @@ def jobs_live(editor_id):
                     kind = _classify(stage, status)
                     if not kind:
                         continue
+                    fmt = _text(props.get("Ad Format"))
                     jobs.append({"id": pg.get("id"), "edited": pg.get("last_edited_time"),
                                  "code": code_of(title), "title": title.replace("\\", ""), "url": pg.get("url"), "board": b["board"],
                                  "stage": stage, "status": status, "priority": _text(props.get("Priority")), "created": pg.get("created_time"), "kind": kind,
-                                 "ai": is_ai(title, _text(props.get("Ad Format")))})
+                                 "ai": is_ai(title, fmt), "ad_format": fmt,
+                                 # the same fields the Notion read through Claude/MCP gives (peeak_engine._jobs_from)
+                                 "frame_link": _text(props.get("Frame Link")) or None,
+                                 "uploaded": ((props.get("Uploaded Date") or {}).get("date") or {}).get("start") or None})
                 if not d.get("has_more"):
                     break
                 cur = d.get("next_cursor")
         except Exception as e:
             errors.append(f"{b['board']}: {e}")
+            failed.append(b["board"])
     jobs.sort(key=lambda j: (j["kind"] != "new", j.get("created") or ""))
     up = [j for j in jobs if j["kind"] == "uploaded"]
     jobs = [j for j in jobs if j["kind"] != "uploaded"] + sorted(up, key=lambda j: j.get("created") or "", reverse=True)[:40]   # the newest 40
@@ -531,11 +558,23 @@ def _jobs(refresh_live=True):
     if not ed:
         return {"ok": False, "error": "no editor saved", "jobs": []}
     if _key() and refresh_live:
-        js, errs = jobs_live(ed["id"])
+        failed = []
+        js, errs = jobs_live(ed["id"], failed)
         if js or not errs:
-            out = {"ok": True, "source": "notion", "updated": now(), "jobs": js, "errors": errs, "editor": ed}
-            jsave(os.path.join(HERE, "jobs.json"), out)
-            return out
+            import peeak_store
+            jf = os.path.join(HERE, "jobs.json")
+            try:
+                with peeak_store.locked(jf):    # one writer at a time (2026-12-04)
+                    if failed:    # a board that didn't read keeps its rows from the last list (as peeak_engine._sync_save
+                        # does for a view Notion refused): a job off the list loses its revision round and posted marks
+                        held = {page_id(j) for j in js}
+                        last = (peeak_store.load_strict(jf, {}) or {}).get("jobs") or []
+                        js = js + [j for j in last if j.get("board") in failed and page_id(j) not in held]
+                    out = {"ok": True, "source": "notion", "updated": now(), "jobs": js, "errors": errs, "editor": ed}
+                    jsave(jf, out)
+                return out
+            except peeak_store.Busy as e:     # the last list can't be read now: nothing saved, the read counts as failed
+                errs = errs + [str(e)]
         fallback_err = "; ".join(errs)
     else:
         fallback_err = None

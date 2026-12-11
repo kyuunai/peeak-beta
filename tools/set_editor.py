@@ -4,6 +4,7 @@ usage: set_editor.py --check                          exit 0 if an editor is sav
        set_editor.py --show                           print the saved editor
        set_editor.py --name "<Notion name>" --id <Notion user id> [--email <address>]
                                                       save it (the old config is backed up beside it first)
+       set_editor.py --clear                          no editor saved any more (backed up first; the rest stays)
 
 Where: %USERPROFILE%\.claude\manly-config.json, key "editor" = {"name", "notion_user_id", "email", "set"}. The brain's
 intake rules, the new-job watch and the Frame.io watch read it from there.
@@ -47,6 +48,8 @@ def main():
             sys.exit(1)
         print(f"editor: {e['name']} ({e.get('email') or 'no email saved'}), Notion user {e['notion_user_id']}")
         return
+    if "--clear" in sys.argv:
+        return clear()
     if "--show" in sys.argv:
         print(json.dumps(cfg.get("editor"), indent=2) if cfg.get("editor") else "no editor saved")
         return
@@ -58,10 +61,31 @@ def main():
         sys.exit("--name is the Notion user id: give the person's name, and the id with --id (friends' bug reports, 2026-12-01)")
     if os.path.isfile(CFG):
         shutil.copyfile(CFG, CFG + ".bak_before_set_editor_" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
-    os.makedirs(os.path.dirname(CFG), exist_ok=True)
     cfg["editor"] = {"name": name, "notion_user_id": uid, "email": email or "", "set": datetime.date.today().isoformat()}
-    json.dump(cfg, open(CFG, "w", encoding="utf-8"), indent=4)
+    save(cfg)
     print(f"saved editor: {name} ({email or 'no email'}), Notion user {uid} -> {CFG}")
+
+
+def save(cfg):
+    """Through a temp file and a swap (2026-12-04): the config also holds the Notion views and the work folder, and a save
+    cut short by a crash or a full disk used to leave it empty."""
+    os.makedirs(os.path.dirname(CFG), exist_ok=True)
+    tmp = f"{CFG}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=4)
+    os.replace(tmp, CFG)
+
+
+def clear():
+    """--clear (peeak.'s setup "not you?", 2026-12-04): no editor saved any more, everything else in the config kept."""
+    cfg = load()
+    if "editor" not in cfg:
+        print("no editor saved")
+        return
+    shutil.copyfile(CFG, CFG + ".bak_before_set_editor_" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
+    cfg.pop("editor", None)
+    save(cfg)
+    print(f"cleared the editor -> {CFG}")
 
 
 if __name__ == "__main__":

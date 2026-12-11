@@ -17,22 +17,11 @@ Later stages (the built-in editing engine): edits drawn straight into peeak.'s o
 """
 import json, os, re, threading, time, uuid
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+import peeak_store
+
 _RUNS = globals().get("_RUNS", {})           # project -> thread name, in this process
 _LOCK = globals().get("_LOCK", threading.Lock())
-MAX_TEXT = 1500
-
-def _replace(tmp, dst, tries=40):
-    """os.replace that waits out Windows' "Access is denied" while another thread or program has dst open for a moment
-    (stress test 2026-11-24: 60 writers at once lost 14 lesson saves), about 2 s at most, then raises."""
-    for k in range(tries):
-        try:
-            os.replace(tmp, dst)
-            return
-        except PermissionError:
-            if k == tries - 1:
-                raise
-            time.sleep(0.05)
+MAX_TEXT = 1500
 
 
 ASK_PROMPT = """You are peeak.'s AI editor, answering the user inside peeak.'s player (no chat history: everything you need is here).
@@ -90,19 +79,30 @@ def load(pdir):
 
 
 def _save(pdir, d):
-    tmp = f"{chat_file(pdir)}.{os.getpid()}.{os.urandom(4).hex()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=1)
-    _replace(tmp, chat_file(pdir))
+    """Replace chat.json as a whole (clear): through a temp file, retried while a reader holds the old one."""
+    with peeak_store.locked(chat_file(pdir)):
+        peeak_store.save(chat_file(pdir), d)
+
+
+def _change(pdir, fn):
+    """Change chat.json under both locks with a strict read: a file that is busy for a moment is left as it is (the change
+    is skipped) instead of being read as empty and saved over the conversation."""
+    try:
+        with _LOCK, peeak_store.edit(chat_file(pdir), {"messages": []}) as d:
+            if not isinstance(d.get("messages"), list):
+                d["messages"] = []
+            fn(d)
+        return True
+    except peeak_store.Busy:
+        return False
 
 
 def _update(pdir, mid, **kw):
-    with _LOCK:
-        d = load(pdir)
+    def go(d):
         for m in d["messages"]:
             if m.get("id") == mid:
                 m.update(kw)
-        _save(pdir, d)
+    _change(pdir, go)
 
 
 def view(pdir, project):
@@ -155,14 +155,19 @@ def ask(pdir, project, info, text, mode, run=None, blocked=None):
         if project in _RUNS:
             return {"ok": False, "error": "peeak. is still on your last message for this video"}
         _RUNS[project] = mode
-        d = load(pdir)
-        um = {"id": uuid.uuid4().hex[:8], "role": "user", "mode": mode, "text": text, "at": now(),
-              "timeline": info.get("timeline"), "frame": info.get("frame"), "tc": info.get("tc")}
-        pm = {"id": uuid.uuid4().hex[:8], "role": "peeak", "mode": mode, "text": "", "at": now(), "state": "working",
-              "live": "Reading the project and the job's memory" if mode == "ask" else "Getting ready to change V1"}
-        d["messages"] += [um, pm]
-        d["messages"] = d["messages"][-200:]
-        _save(pdir, d)
+        try:
+            with peeak_store.edit(chat_file(pdir), {"messages": []}) as d:
+                if not isinstance(d.get("messages"), list):
+                    d["messages"] = []
+                um = {"id": uuid.uuid4().hex[:8], "role": "user", "mode": mode, "text": text, "at": now(),
+                      "timeline": info.get("timeline"), "frame": info.get("frame"), "tc": info.get("tc")}
+                pm = {"id": uuid.uuid4().hex[:8], "role": "peeak", "mode": mode, "text": "", "at": now(), "state": "working",
+                      "live": "Reading the project and the job's memory" if mode == "ask" else "Getting ready to change V1"}
+                d["messages"] += [um, pm]
+                d["messages"] = d["messages"][-200:]
+        except peeak_store.Busy:
+            _RUNS.pop(project, None)
+            return {"ok": False, "error": "this video's chat file is busy (another program has it open): try again in a moment"}
     t = threading.Thread(target=_go, args=(pdir, project, info, text, mode, pm["id"], run), name=f"ask-{project[:30]}", daemon=True)
     t.start()
     return {"ok": True, "id": pm["id"]}
@@ -252,10 +257,7 @@ def _keep_session(pdir, res):
     sid = (res or {}).get("session")
     if not sid:
         return
-    with _LOCK:
-        d = load(pdir)
-        d["session"] = sid
-        _save(pdir, d)
+    _change(pdir, lambda d: d.__setitem__("session", sid))
 
 
 def _remember(code, kind, text):

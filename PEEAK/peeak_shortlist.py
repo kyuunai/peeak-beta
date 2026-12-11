@@ -21,7 +21,6 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(os.path.dirname(HERE), "tools")
 import peeak_paths as _paths
-WORK = _paths.work_root()
 CACHE = os.path.join(HERE, "cache", "shortlist")
 NOWIN = 0x08000000
 FRAME_H = 220
@@ -76,8 +75,14 @@ def _frames(cid, path, dur, tag=None):
     for i, frac in enumerate((0.15, 0.5, 0.85)):
         if os.path.isfile(out[i]):
             continue
-        subprocess.run([media.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{d * frac:.2f}", "-i", path, "-frames:v", "1",
-                        "-vf", f"scale=-2:{FRAME_H}", "-q:v", "4", out[i]], capture_output=True, timeout=60, creationflags=NOWIN)
+        try:
+            subprocess.run([media.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{d * frac:.2f}", "-i", path, "-frames:v", "1",
+                            "-vf", f"scale=-2:{FRAME_H}", "-q:v", "4", out[i]], capture_output=True, timeout=60, creationflags=NOWIN)
+        except (OSError, subprocess.SubprocessError):     # a frame that hangs (a slow Drive read): that frame is left out,
+            try:                                          # and a half-written one never goes into the cache
+                os.remove(out[i])
+            except OSError:
+                pass
     return [o for o in out if os.path.isfile(o)]
 
 
@@ -131,10 +136,16 @@ def shortlist(code, lines, k=6):
     folder = os.path.join(job, "_analysis", "prep", "shortlist")
     os.makedirs(folder, exist_ok=True)
     out_md = os.path.join(folder, "suggest.md")
-    args = [_python(), "-I", "-X", "utf8", os.path.join(TOOLS, "broll_suggest.py"), job, "--k", str(k), "--out", out_md]
+    py = _python()
+    if not py:                             # inside peeak.exe with no Python: never the app itself in its place
+        return {"ok": False, "error": _paths.python_missing()}
+    args = [py, "-I", "-X", "utf8", os.path.join(TOOLS, "broll_suggest.py"), job, "--k", str(k), "--out", out_md]
     for l in lines:
         args += ["--line", l]
-    r = subprocess.run(args, capture_output=True, timeout=300, creationflags=NOWIN, cwd=TOOLS)
+    try:
+        r = subprocess.run(args, capture_output=True, timeout=300, creationflags=NOWIN, cwd=TOOLS)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "broll_suggest took over 5 minutes: stopped"}
     try:
         data = json.load(open(os.path.splitext(out_md)[0] + ".json", encoding="utf-8"))
     except (OSError, ValueError):

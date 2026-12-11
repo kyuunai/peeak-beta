@@ -21,6 +21,8 @@ WORK = _paths.work_root()
 CLAIMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "engine", "claims")
 _LOCK = globals().get("_LOCK") or threading.Lock()
 ACTIVE = globals().get("ACTIVE") or {}                       # file_id -> {"name", "started", "state"}
+_ONE = globals().get("_ONE") or {}                           # file_id -> its lock: one download of a file at a time
+_DONE = globals().get("_DONE") or {}                         # file_id -> (when, the result) of its last download that worked
 
 
 JOBS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jobs.json")
@@ -111,13 +113,20 @@ def _direct(file_id, target, size=None, timeout=1800):
     from urllib.parse import urlencode
     part = target + ".part"
     url = f"https://drive.usercontent.google.com/download?id={file_id}&export=download"
+    end = time.time() + timeout                        # timeout is for the whole fetch, all its tries and resumes together
+
+    def left():
+        s = end - time.time()
+        if s < 1:
+            raise TimeoutError(f"the download took over {int(timeout) // 60} min")
+        return s
     try:
         for _ in range(2):
-            r = _curl(["-o", part, "-D", "-", url], timeout)
+            r = _curl(["-o", part, "-D", "-", url], left())
             for _try in range(RESUMES):                # roadmap 1.3 (2026-11-26): a dropped connection carries on from the bytes
                 if r.returncode not in DROPPED or not os.path.isfile(part):      # it has, never from zero
                     break
-                r = _curl(["-C", "-", "-o", part, url], timeout)
+                r = _curl(["-C", "-", "-o", part, url], left())
             if r.returncode != 0:
                 return None, f"curl {r.returncode}: {r.stderr.decode('utf-8', 'replace')[:120]}"
             head = r.stdout.decode("utf-8", "replace").lower()
@@ -150,7 +159,24 @@ def _direct(file_id, target, size=None, timeout=1800):
 
 def download(file_id, name, size=None, dest=None, timeout=1800, extra_roots=None, profile="Default"):
     """Open the Drive download in the browser, wait for it in Downloads, move it to dest (a folder or a full path).
-    Returns {"ok", "path", "secs"} or {"ok": False, "error"}."""
+    Returns {"ok", "path", "secs"} or {"ok": False, "error"}.
+    One download of a file at a time (2026-12-04): a second ask for a file already on its way (a retry, the same file twice in
+    one list) opened a second browser tab and a second copy in Downloads; it now waits for the first and gets its result."""
+    with _LOCK:
+        one = _ONE.setdefault(str(file_id), threading.Lock())
+    with one:
+        prev = _DONE.get(str(file_id))
+        if prev and time.time() - prev[0] < 600 and os.path.isfile(prev[1].get("path") or "") and (
+                not dest or os.path.normcase(os.path.dirname(prev[1]["path"])) == os.path.normcase(
+                    os.path.dirname(dest) if os.path.splitext(dest)[1] else dest)):
+            return dict(prev[1], secs=0, via="already there")
+        res = _download(file_id, name, size, dest, timeout, extra_roots, profile)
+        if res.get("ok"):
+            _DONE[str(file_id)] = (time.time(), res)
+        return res
+
+
+def _download(file_id, name, size=None, dest=None, timeout=1800, extra_roots=None, profile="Default"):
     if not re.match(r"^[A-Za-z0-9_\-]{20,}$", str(file_id or "")):
         return {"ok": False, "error": "that isn't a Google Drive file id"}
     name = os.path.basename(str(name or "")).strip()

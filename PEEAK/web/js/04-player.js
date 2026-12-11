@@ -4,8 +4,10 @@ async function loadProjects() {
   if (typeof HOME !== "undefined" && HOME.list && $("#home").classList.contains("show")) homeDraw();   // the jobs' Review buttons need the projects
   SET = await api("/api/settings").catch(() => null);
   const sel = $("#proj");
-  if (!PROJECTS.length) { $("#left").innerHTML = '<div id="empty">No previews yet. Ask Claude to render a CapCut project for review.</div>'; return; }
-  sel.innerHTML = PROJECTS.map(p => `<option value="${esc(p.name)}">${esc(p.name)}${p.open ? ` (${p.open} open)` : ""}</option>`).join("");
+  // No previews: say so over the empty video and hide what needs one. #left itself stays whole: replacing its HTML (until
+  // 2026-12-04) deleted the Tools and palette menus that the page-wide click and key handlers look at, so every click threw.
+  if (!PROJECTS.length) { $("#left").classList.add("noproj"); $("#vwA").insertAdjacentHTML("beforeend", '<div id="noprev">No previews yet. Ask Claude to render a CapCut project for review.</div>'); return; }
+  fillProj();
   const want = q.get("project");
   sel.value = PROJECTS.some(p => p.name === want) ? want : PROJECTS[0].name;
   api("/api/build").then(b => { if (DBG.build0 == null) DBG.build0 = b.page; }).catch(() => {});
@@ -13,7 +15,20 @@ async function loadProjects() {
   const f0 = parseInt(q.get("f"), 10);   // back on the same frame after "Player updated · click to reload"
   if (f0 > 0) { const go = () => setTimeout(() => seekFrame(f0), 60); v.readyState >= 1 ? go() : v.addEventListener("loadedmetadata", go, { once: true }); }
 }
+function fillProj() {   // the project menu from PROJECTS
+  $("#proj").innerHTML = PROJECTS.map(p => `<option value="${esc(p.name)}">${esc(p.name)}${p.open ? ` (${p.open} open)` : ""}</option>`).join("");
+}
+// Previews arrived after the page opened with none (Review from the menu or Control re-fetched PROJECTS): undo the
+// no-previews state once. Safe to call any time: does nothing unless that state is showing and there are projects now.
+function leaveNoProj() {
+  if (!PROJECTS.length || !$("#left").classList.contains("noproj")) return;
+  $("#left").classList.remove("noproj");
+  const np = $("#noprev"); if (np) np.remove();
+  fillProj();
+}
 async function loadProject(name, wantTl) {
+  leaveNoProj();
+  if ($("#proj").value !== name && PROJECTS.some(p => p.name === name)) $("#proj").value = name;
   projName = name;
   dlog("state", `opened ${name}`);
   const got = await api("/api/project?name=" + encodeURIComponent(name));
@@ -23,7 +38,6 @@ async function loadProject(name, wantTl) {
   lastRendered = P.rendered;
   $("#rendered").textContent = "rendered " + shortTime(P.rendered); $("#rendered").title = "rendered " + P.rendered;
   $("#banner").style.display = "none";
-  const code = codeOf(name);
   drawAutofix();
   REFS = await api("/api/references?name=" + encodeURIComponent(name)).catch(() => ({ files: [], links: [] }));
   if (projName !== name) return;
@@ -107,8 +121,8 @@ $("#rhear").onclick = () => { hearRef = !hearRef; vB.muted = !hearRef; v.muted =
 vB.addEventListener("seeking", () => { if (isRef() && !refSeekByMe && refLinked) { refLinked = false; updRefBar(); } });   // you scrubbed the reference: it goes free
 vB.addEventListener("seeked", () => { refSeekByMe = false; });
 function buildCmp() {
-  const code = codeOf(projName);
-  const vers = PROJECTS.filter(p => p.name !== projName && code && codeOf(p.name) === code)
+  const code = codeOf(projName), mine = new Set(jkPick(PROJECTS.map(p => p.name), code, projName));   // this batch's versions only
+  const vers = PROJECTS.filter(p => p.name !== projName && code && mine.has(p.name))
     .map(p => `<option value="${esc(p.name)}">Version ${esc(verLabel(p.name))} · rendered ${esc(shortTime(p.rendered))}</option>`).join("");
   const prev = P.prev ? `<option value="${esc(P.prev.name)}">Before the last fix round · ${esc(shortTime(P.prev.rendered))}</option>` : "";   // one project per job: before / after is the same project
   const refs = REFS.files.length ? REFS.files.map(f => `<option value="ref:${f.id}">Reference · ${esc(f.name)}</option>`).join("")
@@ -374,7 +388,6 @@ function drawLanes() {
   const H = y + 2;
   cv.style.height = H + "px"; cv.width = W * dpr; cv.height = H * dpr;
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const css = getComputedStyle(document.documentElement);
   g.fillStyle = col("--panel"); g.fillRect(0, 0, W, H);
   g.fillStyle = col("--tl-gutter"); g.fillRect(0, 0, GUT - 2, H);
   hits = [];
@@ -817,8 +830,8 @@ function drawList() {
     if (a === "wf") return runWarnfix([m.key]);
     if (a === "send" || a === "dismiss") { e.dataset.pending = a; e.querySelector(".ask").style.display = "block"; e.querySelector("input").focus(); return; }
     if (a === "cancel") { e.querySelector(".ask").style.display = "none"; return; }
-    if (a === "ok") { await api("/api/decide", { project: projName, key: m.key, decision: e.dataset.pending, reason: e.querySelector("input").value, marker: m }); return refresh(); }
-    if (a === "undo") { await api("/api/decide", { project: projName, key: m.key, decision: "undo" }); return refresh(); }
+    if (a === "ok") { try { await api("/api/decide", { project: projName, key: m.key, decision: e.dataset.pending, reason: e.querySelector("input").value, marker: m }); } catch (err) { return toast("Couldn't: " + err.message, 4000); } return refresh(); }
+    if (a === "undo") { try { await api("/api/decide", { project: projName, key: m.key, decision: "undo" }); } catch (err) { return toast("Couldn't undo it: " + err.message, 4000); } return refresh(); }
     if (ev.target.tagName === "INPUT") return;
     openMarker(m, true);
   });

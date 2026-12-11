@@ -36,7 +36,8 @@ sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 import peeak_paths  # noqa: E402  (friends' bug report, 2026-12-01: the job root was the author's Desktop path)
 WORK = peeak_paths.work_root()
 BETA = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PREVIEWS = os.path.join(BETA, "PEEAK", "previews")
+import peeak_where  # noqa: E402  (on the path through the PEEAK folder above)
+PREVIEWS = os.path.join(peeak_where.home(os.path.join(BETA, "PEEAK")), "previews")   # the running peeak.'s (2026-12-05)
 CFG = os.path.join(HOME, "manly-config.json")
 MAX_ROUNDS = 3                                   # BETA 0.05 studio.max_rounds: strategist reviews at most
 REVIEW_ROUNDS = 2                                # BETA 0.05 studio.review_rounds: strategist reviews by default

@@ -89,6 +89,9 @@ print("EDGE FLAGS (source):", len(flags))
 print("\n".join(flags) if flags else "  none")
 if EDGES_ONLY:
     sys.exit()
+if not words:  # 2026-12-05: with no words every join compared nothing with nothing and passed ("0 joins to check")
+    sys.exit("REFUSED: " + os.path.join(AN, "cut_words.json") + " is missing or empty, so no join can be checked."
+             " Run words_final.py on this cut first, then run join_rehear.py again.")
 
 sr2, y = load(os.path.join(AN, "cut_audio.wav"))
 r, h = sr2 / 16000, int(round(1.2 * sr2))
@@ -136,7 +139,7 @@ for c, key in zip(cut[1:], keys):
     want, got = letters(" ".join(pre + post)), letters(heard)
     sm = difflib.SequenceMatcher(None, got, want)
     match = sum(bl.size for bl in sm.get_matching_blocks())
-    ok = match >= len(want) - 1
+    ok = bool(want) and match >= len(want) - 1  # no expected words next to a join = nothing checked = CHECK, never a pass
     bad += not ok
     print(f'{c["n"]:5} at {j:7.2f}: {heard.strip()}' + ("" if ok else f'   <== CHECK, expected "{" ".join(pre)} | {" ".join(post)}"'))
 print(f"\n{bad} joins to check by ear; edge flags {len(flags)}. Fix these before rendering video.")

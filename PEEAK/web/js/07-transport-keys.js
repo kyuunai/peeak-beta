@@ -108,12 +108,13 @@ addEventListener("keydown", e => {
   if (e.key === "Escape" && DBG.picking) { setPicking(false); return; }
   if (e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
   if (KEYCAP.on) return;                                    // the Keys sheet is waiting for a new key
-  if ((e.key === "z" || e.key === "Z") && (e.ctrlKey || e.metaKey)) { if (P && drawMode) { e.preventDefault(); draft.pop(); drawInfo(); drawOverlay(curFrame()); } return; }
+  const onHome = $("#home").classList.contains("show");     // the menu covers the player: only the page-wide keys (no needsP) work
+  if ((e.key === "z" || e.key === "Z") && (e.ctrlKey || e.metaKey)) { if (P && drawMode && !onHome) { e.preventDefault(); draft.pop(); drawInfo(); drawOverlay(curFrame()); } return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const act = keyAction(e);
   if (!act) return;
   const a = KEY_ACTIONS.find(x => x.id === act);
-  if (a.needsP && !P) return;
+  if (a.needsP && (!P || onHome)) return;
   if (a.prevent) e.preventDefault();
   a.run(e);
 });

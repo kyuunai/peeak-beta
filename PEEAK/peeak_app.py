@@ -24,10 +24,18 @@ usage: peeak.exe [--debug] [--devtools] [--check]        (or: .venv\Scripts\pyth
 import ctypes, hashlib, importlib, json, os, shutil, socket, stat, subprocess, sys, threading, time, traceback, urllib.request, zipfile
 from ctypes import wintypes
 
-APP_ID = "peeak.app"
-TITLE = "peeak."
 FROZEN = getattr(sys, "frozen", False)
 SHELL_DIR = os.path.dirname(sys.executable if FROZEN else os.path.abspath(__file__))
+# which peeak. this is (peeak_profile.py): the real one, or a test / scratch copy with its own AppData, user folder, name and
+# port. Applied before anything reads %APPDATA% or ~, here and in every module and process started from here.
+import peeak_profile as PROF
+try:
+    PROFILE = PROF.apply(PROF.resolve(SHELL_DIR if FROZEN else None))
+    _PROFILE_ERR = None
+except Exception as _e:                               # never fall back to the real data on a broken marker
+    PROFILE, _PROFILE_ERR = None, str(_e)
+APP_ID = PROF.app_id()
+TITLE = PROF.title()
 CONF_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "peeak")
 CONF_FILE = os.path.join(CONF_DIR, "settings.json")
 ARGS = sys.argv[1:]
@@ -87,7 +95,10 @@ def find_home():
     """The peeak. folder (review_server.py, web\\, previews\\): env PEEAK_HOME, the settings, the script's own folder,
     else Desktop\\BETA-01\\PEEAK."""
     # installed by the beta installer (2026-11-21), peeak.exe sits in <kit>\PEEAK\app\, so its folder's parent is home
-    for c in (os.environ.get("PEEAK_HOME"), os.path.dirname(SHELL_DIR) if FROZEN else None, CONF.get("home"), None if FROZEN else SHELL_DIR,
+    # the copy that was started is the copy that runs: an installed peeak.exe its own kit, a source run its own folder. The
+    # settings' "home" only when neither has review_server.py (2026-12-04: a source copy started elsewhere served the
+    # folder another copy had saved in the shared settings)
+    for c in (os.environ.get("PEEAK_HOME"), os.path.dirname(SHELL_DIR) if FROZEN else SHELL_DIR, CONF.get("home"),
               os.path.join(os.path.expanduser("~"), "Desktop", "BETA-01", "PEEAK")):
         if c and os.path.isfile(os.path.join(c, "review_server.py")):
             return os.path.abspath(c)
@@ -153,6 +164,30 @@ def repair_shipped():
     return back
 
 
+REAL_APPID_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E2C1F8A-5B7D-4C1E-9A3B-7D0F2E4C8B11}_is1"
+
+
+def uninstall_entry_problem():
+    """The installed real peeak.: is its uninstall entry (Apps ▸ Installed apps) there and about this kit? None when it is;
+    else what's wrong. 2026-12-04: the entry of the installed copy on the Desktop was gone although its own installer log
+    says it wrote it at 17:18:08; nothing in peeak., the tools or the kit's scripts deletes registry keys, so peeak. now looks
+    at every start and says so, with the time, instead of it going unnoticed. Test profiles have their own entry."""
+    if not (FROZEN and HOME and not PROFILE):
+        return None
+    import winreg
+    kit = os.path.normcase(os.path.abspath(os.path.dirname(HOME)))
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REAL_APPID_KEY) as k:
+            loc = winreg.QueryValueEx(k, "Inno Setup: App Path")[0]
+    except FileNotFoundError:
+        return "its uninstall entry is missing (Windows' Installed apps can't remove it; running the installer again puts it back)"
+    except OSError as e:
+        return f"its uninstall entry can't be read ({e})"
+    if os.path.normcase(os.path.abspath(loc)) != kit:
+        return f"its uninstall entry belongs to another copy ({loc}), not this one ({os.path.dirname(HOME)})"
+    return None
+
+
 def version():
     try:
         with open(os.path.join(HOME, "VERSION"), encoding="utf-8") as f:
@@ -204,7 +239,7 @@ def ask_home():
 
 
 # ---------- one instance ----------
-MUTEX = "Local\\peeak.app.single-instance"
+MUTEX = PROF.mutex()                                 # per profile: a test copy never brings the real one forward
 
 
 def already_running():
@@ -228,11 +263,29 @@ def wait_for_other(secs):
     return False
 
 
+def take_over(args=None):
+    """True when this copy goes on starting: no other copy, or the closing one (a restart, or Quit and open again at once)
+    ended. False: another copy is open and came forward instead, or the closing one didn't end in 30 s (said in a box).
+    --after-restart (Restart, review_server.restart_app): the copy that started this one is quitting, so it is never
+    brought forward (2026-12-04: it was, in its last second, and the new copy quit with it: Restart never came back)."""
+    if not already_running():
+        return True
+    if "--after-restart" not in (ARGS if args is None else args) and focus_other():
+        log("already running: bringing it forward")
+        return False
+    log("already running, but closing (a restart): waiting for it to end")
+    if wait_for_other(30):
+        return True
+    log("the closing copy didn't end in 30 s")
+    box("peeak. is still closing from before. Open it again in a minute.")
+    return False
+
+
 def focus_other():
     """Brings the running copy forward. False when it has neither its server nor its window: it is closing."""
     pj = jload(os.path.join(HOME, "port.json"), {}) if HOME else {}
     try:
-        req = urllib.request.Request(f"http://127.0.0.1:{pj.get('port', CONF.get('port', 8765))}/api/app/focus", data=b"{}",
+        req = urllib.request.Request(f"http://127.0.0.1:{pj.get('port') or CONF.get('port') or PROF.default_port()}/api/app/focus", data=b"{}",
                                      headers={"Content-Type": "application/json"})
         if json.loads(urllib.request.urlopen(req, timeout=2).read()).get("ok"):
             return True
@@ -307,10 +360,22 @@ def old_server_pid(port, info):
         return None
 
 
+def same_home(info):
+    """True when the peeak. server answering is this copy's own (its /api/build names this folder): only that one may be
+    stopped and replaced. Another copy's server (the installed peeak. while a source copy starts, or the other way round)
+    is never stopped (2026-12-04: any second copy took port 8765 by killing whichever peeak. had it)."""
+    h = (info or {}).get("home")
+    return bool(h and HOME and os.path.normcase(os.path.abspath(h)) == os.path.normcase(os.path.abspath(HOME)))
+
+
 def pick_port():
-    want = int(CONF.get("port") or 8765)
+    want = int(CONF.get("port") or PROF.default_port())
+    if not want:                                       # a test copy: any free port, never the real peeak.'s
+        return free_port()
     info = peeak_at(want)
-    if info:                                           # an old peeak. server (the old shortcut's pythonw): replace it
+    if info and not same_home(info):
+        log(f"port {want} has another copy of peeak. ({info.get('home') or 'an older one'}): leaving it running")
+    elif info:                                         # this copy's own old server (the old shortcut's pythonw): replace it
         pid = old_server_pid(want, info)
         if pid and pid != os.getpid():
             log(f"stopping the old peeak. server on {want} (pid {pid}) so the app hosts it")
@@ -321,11 +386,16 @@ def pick_port():
                 time.sleep(0.1)
     if port_free(want):
         return want
+    port = free_port()
+    log(f"port {want} is taken by something else: using {port}")
+    return port
+
+
+def free_port():
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
     s.close()
-    log(f"port {want} is taken by something else: using {port}")
     return port
 
 
@@ -344,6 +414,11 @@ class Server:
             self._hook()
             threading.Thread(target=self.httpd.serve_forever, name="peeak-server", daemon=True).start()
             log(f"server in the app on {self.port} (review_server.py from {HOME})")
+            try:                                       # which Python the tools get, at every start (2026-12-04: the copy the
+                py = self.rs.py_exe()                  # updater reopened found none, and the log couldn't say why)
+                log(f"tools' Python: {py}" if py else "tools' " + self.rs._fresh_paths().python_missing())
+            except Exception:
+                log("tools' Python: " + traceback.format_exc(limit=1))
         except Exception:
             log("the server can't run inside the app, so it runs as a child process:\n" + traceback.format_exc())
             self.httpd = None
@@ -351,7 +426,8 @@ class Server:
         self.wait_up()
 
     def _hook(self):
-        self.rs.APP["info"] = {"version": version(), "exe": sys.executable, "frozen": FROZEN, "mode": "in-app"}
+        self.rs.APP["info"] = {"version": version(), "exe": sys.executable, "frozen": FROZEN, "mode": "in-app", "profile": PROFILE or ""}
+        self.rs.APP["relaunch"] = relaunch_argv()     # Restart opens this copy again, never whatever the desktop shortcut points at
         self.rs.APP["focus"] = open_home              # a second launch of peeak.: bring it forward on the menu screen
         self.rs.APP["quit"] = quit_app                # Restart and update (1.0.6): the installer opens peeak. again
         self.rs.APP["frameio_read"] = frameio_read    # the engine: a job's Frame.io share comments, read in peeak.'s own window
@@ -379,6 +455,13 @@ class Server:
         except (OSError, SyntaxError) as e:
             log(f"review_server.py changed but doesn't compile yet ({e.__class__.__name__}): the running server stays")
             return False
+        try:                                   # it must also load (a new import in a half-synced update) before the working
+            import importlib.util              # server is shut down: tried in a throwaway module first (2026-12-04 audit)
+            spec = importlib.util.spec_from_file_location("_review_server_check", f)
+            spec.loader.exec_module(importlib.util.module_from_spec(spec))
+        except Exception as e:
+            log(f"review_server.py changed but doesn't load yet ({e.__class__.__name__}: {str(e)[:160]}): the running server stays")
+            return False
         try:
             self.httpd.shutdown()
             self.httpd.server_close()
@@ -398,12 +481,21 @@ class Server:
         return True
 
     def start_child(self):
-        py = None
-        for c in (os.environ.get("PEEAK_PYTHON"), os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Python", "Python312", "pythonw.exe")):
-            if c and os.path.isfile(c):
-                py = c
-                break
-        py = py or "pythonw"
+        """The fallback server, run by the same Python the tools get (peeak_paths, 2026-12-04 audit): pythonw beside it, so no
+        console. With no Python at all it is logged, and nothing is started (never an error that stops peeak.)."""
+        try:
+            if HOME not in sys.path:
+                sys.path.insert(0, HOME)
+            import peeak_paths
+            py, _ = peeak_paths.python_find()
+            if not py:
+                log("no server: " + peeak_paths.python_missing())
+                return
+        except Exception:
+            log("no server: finding Python failed:" + chr(10) + traceback.format_exc())
+            return
+        w = os.path.join(os.path.dirname(py), "pythonw.exe")
+        py = w if os.path.isfile(w) else py
         out = open(_rotated(os.path.join(HOME, "server.log")), "a", encoding="utf-8")
         out.write(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')} started by peeak. (app pid {os.getpid()})\n")
         out.flush()
@@ -437,8 +529,14 @@ class Server:
             self.child = None
 
     def restart(self):
-        self.stop()
-        self.start()
+        """The tray's Restart the server: one at a time with the file-watch reload (_SWAP), and not while peeak. is
+        restarting itself (2026-12-04 audit: both at once tried to bind the port twice)."""
+        if (getattr(self.rs, "APP", None) or {}).get("restarting"):
+            return False
+        with _SWAP:
+            self.stop()
+            self.start()
+        return True
 
 
 def watch_server_file():
@@ -497,6 +595,15 @@ def kill_with_me(proc):
     except Exception:
         log("job object: " + traceback.format_exc(limit=1))
         return None
+
+
+def relaunch_argv():
+    """How to open this very copy again: peeak.exe itself, or this Python (pythonw) with this peeak_app.py."""
+    if FROZEN:
+        return [sys.executable]
+    py = sys.executable
+    w = os.path.join(os.path.dirname(py), "pythonw.exe")
+    return [w if os.path.isfile(w) else py, os.path.abspath(__file__)]
 
 
 # ---------- port.json: where Claude's tools find the app ----------
@@ -876,7 +983,10 @@ def ok_to_quit(owner=None):
     if going:
         msg = (f"Claude is still working in the background: {', '.join(going[:4])}{' …' if len(going) > 4 else ''}.\n\n"
                "Stop it and quit peeak.?\n\nYes: stop that work now and quit.\nNo: keep peeak. open so it can finish.")
-        if user32.MessageBoxW(wintypes.HWND(owner) if owner else None, msg, TITLE, 0x04 | 0x30 | 0x100 | 0x10000 | 0x40000) != 6:
+        log(f"quit: asking first, Claude is still working ({', '.join(going[:4])})")
+        ans = user32.MessageBoxW(wintypes.HWND(owner) if owner else None, msg, TITLE, 0x04 | 0x30 | 0x100 | 0x10000 | 0x40000)
+        log(f"quit: the answer was {'Yes' if ans == 6 else 'No' if ans == 7 else ans}")   # in app.log, so a Quit that "did nothing" is clear
+        if ans != 6:
             return False                               # Yes/No, a warning, No as the default, in front of everything
     W.stop_all()
     return True
@@ -884,7 +994,9 @@ def ok_to_quit(owner=None):
 
 def quit_asked():
     """Tray ▸ Quit peeak.: a person is there, so ok_to_quit asks about Claude's running work first."""
-    if not STATE["quitting"] and ok_to_quit():
+    if STATE["quitting"]:
+        log("quit: already quitting")
+    elif ok_to_quit():
         quit_app()
 
 
@@ -972,6 +1084,17 @@ def refresh_tray():
             pass
 
 
+def logged(label, fn):
+    """A tray item that writes its click to app.log first (2026-12-04: Tray ▸ Quit left peeak. open twice, and the log
+    couldn't say whether the click arrived, which item it was, or what the question box got)."""
+    n = getattr(getattr(fn, "__code__", None), "co_argcount", 2)
+
+    def act(icon, item):
+        log(f"tray: {label}")
+        return fn(*(icon, item)[:n])
+    return act
+
+
 def start_tray():
     global TRAY
     try:
@@ -998,21 +1121,23 @@ def start_tray():
                     pass
         threading.Thread(target=go, daemon=True).start()
 
-    menu = M(I("Open peeak.", lambda icon, item: show_window(home=True), default=True),
+    menu = M(I("Open peeak.", logged("Open peeak.", lambda icon, item: show_window(home=True)), default=True),
              I(lambda item: autofix_text(), None, enabled=False),
              M.SEPARATOR,
-             I("Palette", M(*[I(name, set_pal(pid), checked=lambda item, pid=pid: cur_pal() == pid, radio=True) for pid, name in PALETTES])),
-             I("Keep running in the tray when the window closes", toggle_close, checked=lambda item: CONF.get("close_to_tray", True)),
-             I("Restart the server (after an update)", restart),
-             I("Open the peeak. folder", lambda icon, item: os.startfile(HOME)),
+             I("Palette", M(*[I(name, logged(f"Palette ▸ {name}", set_pal(pid)), checked=lambda item, pid=pid: cur_pal() == pid, radio=True)
+                              for pid, name in PALETTES])),
+             I("Keep running in the tray when the window closes", logged("Keep running in the tray", toggle_close),
+               checked=lambda item: CONF.get("close_to_tray", True)),
+             I("Restart the server (after an update)", logged("Restart the server (the same process stays)", restart)),
+             I("Open the peeak. folder", logged("Open the peeak. folder", lambda icon, item: os.startfile(HOME))),
              M.SEPARATOR,
-             I("Ping me when something is done", lambda icon, item: (CONF.update(ping=not CONF.get("ping", True)), save_conf()),
+             I("Ping me when something is done", logged("Ping me", lambda icon, item: (CONF.update(ping=not CONF.get("ping", True)), save_conf())),
                checked=lambda item: CONF.get("ping", True)),
-             I("Play the ping", lambda icon, item: ping("peeak.", "This is the ping you'll hear when a fix or a revision is done.", force=True)),
+             I("Play the ping", logged("Play the ping", lambda icon, item: ping("peeak.", "This is the ping you'll hear when a fix or a revision is done.", force=True))),
              I(lambda item: f"peeak. {version()} · port {SRV.port if SRV else '-'}", None, enabled=False),
              I("made by kyu · powered by Claude", None, enabled=False),
-             I("Quit peeak.", quit_asked))
-    TRAY = pystray.Icon("peeak", img, f"peeak. {version()}", menu)
+             I("Quit peeak.", logged("Quit peeak.", quit_asked)))
+    TRAY = pystray.Icon("peeak" + (f"-{PROFILE}" if PROFILE else ""), img, f"{TITLE} {version()}", menu)
     TRAY.run_detached()
 
     def tick():
@@ -1085,6 +1210,8 @@ def watch_for_pings():
 # ---------- main ----------
 def main():
     global WIN, SRV, HOME, LOG_FILE
+    if _PROFILE_ERR:
+        return box(f"peeak. didn't start: {_PROFILE_ERR}")
     if "--check" not in ARGS and leave_package():     # before anything is asked or saved in that app's copy of AppData
         return
     if not HOME and "--check" not in ARGS:
@@ -1095,19 +1222,13 @@ def main():
         return box("peeak. can't find its folder (the one with review_server.py).\n\n"
                    f"Start peeak. again to choose it, or set \"home\" in {CONF_FILE}.")
     if "--check" in ARGS:
-        port = int(CONF.get("port") or 8765)
-        print(f"peeak. {version()} · folder {HOME} · settings {CONF_FILE} · frozen {FROZEN}")
+        port = int(CONF.get("port") or PROF.default_port() or 8765)
+        print(f"peeak. {version()} · folder {HOME} · settings {CONF_FILE} · frozen {FROZEN} · profile {PROFILE or 'real'}")
         info = None if port_free(port) else peeak_at(port)
         print(f"port {port}: " + ("free" if info is None else "a peeak. server " + json.dumps(info) if info else "taken by something else"))
         return
-    if already_running():
-        if focus_other():
-            log("already running: bringing it forward")
-            return
-        log("already running, but closing (a restart): waiting for it to end")
-        if not wait_for_other(30):
-            log("the closing copy didn't end in 30 s")
-            return box("peeak. is still closing from before. Open it again in a minute.")
+    if not take_over():
+        return
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)   # its own taskbar button and icon
     except Exception:
@@ -1115,6 +1236,9 @@ def main():
     if FROZEN:                                         # no console: print() and tracebacks go to app.log
         sys.stdout = sys.stderr = open(_rotated(os.path.join(os.path.dirname(LOG_FILE), "app.console.log")), "a", encoding="utf-8", buffering=1)
     log(f"start peeak. {version()} ({sys.executable})")
+    if CONF.get("home") != HOME:                       # where the tools and Claude tabs find this copy while it's closed
+        CONF["home"] = HOME                            # (peeak_where.py; 2026-12-05: their pings went to the other copy)
+        save_conf()
     if FROZEN:                                         # 1.0.17: peeak.'s code back as shipped, before anything loads from the kit
         try:
             back = repair_shipped()
@@ -1127,6 +1251,19 @@ def main():
                                   "as kyu shipped them. peeak.'s code changes only in kyu's updates.", "warn")
         except Exception:
             log("self-repair: " + traceback.format_exc(limit=2))
+        try:
+            prob = uninstall_entry_problem()
+            if prob != CONF.get("uninstall_problem"):     # said once when it changes, never at every start
+                log(f"install check: {prob or 'the uninstall entry is back and about this copy'}")
+                if prob:
+                    if HOME not in sys.path:
+                        sys.path.insert(0, HOME)
+                    import peeak_notify
+                    peeak_notify.post("peeak.'s uninstall entry", f"peeak. found that {prob}. Nothing of yours is lost.", "warn")
+                CONF["uninstall_problem"] = prob
+                save_conf()
+        except Exception:
+            log("install check: " + traceback.format_exc(limit=2))
     if FROZEN:                                         # 1.0.6: a downloaded update installs now, before the window opens
         try:
             if HOME not in sys.path:

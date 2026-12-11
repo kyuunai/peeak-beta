@@ -81,6 +81,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote, unquote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+os.environ["PEEAK_HOME"] = HERE       # this server's folder, for every tool it imports or starts (peeak_where.py, 2026-12-05)
 PREVIEWS = os.path.join(HERE, "previews")
 WEB = os.path.join(HERE, "web")
 LOCK = globals().get("LOCK", threading.Lock())
@@ -93,7 +94,6 @@ def _fresh_paths():
     return peeak_paths
 
 
-JOBS = _fresh_paths().work_root()
 WATCH = os.path.join(HOME, ".claude", "manly-frameio-watch.json")
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools"))
 try:
@@ -131,10 +131,21 @@ def safe_project(name):
     p = os.path.join(PREVIEWS, base, sub) if ok and sub else os.path.join(PREVIEWS, base) if ok else ""
     if not ok or not os.path.isdir(p):
         raise FileNotFoundError(name[:120])
-    p = os.path.realpath(p)
-    if not p.startswith(os.path.realpath(PREVIEWS) + os.sep):
+    real = os.path.realpath(p)
+    # a project folder that is a link (a junction to PHAT BOI, user 2026-12-05: "let peeak be able to acces the phat boi
+    # drive instead of copying everything into the laptop") may live outside previews\; nothing else may
+    if not real.startswith(os.path.realpath(PREVIEWS) + os.sep) and not _is_link(os.path.join(PREVIEWS, base)):
         raise FileNotFoundError(name[:120])
-    return p
+    return real
+
+
+def _is_link(path):
+    """A symlink or a Windows junction (any reparse point), not followed."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return os.path.islink(path) or bool(getattr(st, "st_file_attributes", 0) & 0x400)   # FILE_ATTRIBUTE_REPARSE_POINT
 
 
 def load_index(pdir):
@@ -178,6 +189,24 @@ def jload(p, default=None):
         return json.load(open(p, encoding="utf-8"))
     except Exception:
         return default
+
+
+def jstrict(p, default):
+    """The strict read for a read-change-write (peeak_store.load_strict): missing = default, broken = its backup, and a file
+    another program holds past the retries raises peeak_store.Busy (an OSError, answered 503) instead of reading as empty and
+    being saved over (2026-12-04 audit: decisions.json and frameio_autofix.json)."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import peeak_store
+    return peeak_store.load_strict(p, default)
+
+
+def jkey():
+    """peeak_key: the one exact batch+code job key (2026-12-04)."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import peeak_key
+    return peeak_key
 
 
 def job_code(name):
@@ -330,9 +359,11 @@ def markers(pdir, idx):
                                     "also": also, "from": os.path.relpath(sjf, job)})
                 except (AttributeError, TypeError, ValueError, KeyError):
                     continue
-    code, w = job_code(name), fio_watch()
+    w, K = fio_watch(), jkey()
     for link, j in (w.get("jobs") or {}).items():
-        if not code or code not in (j.get("job") or ""):
+        # this job's share only: the same code exactly AND the same batch (2026-12-04: "code in job" took CR-050's comments
+        # for CR-05, and Batch 48's CR-036 for Batch 44's, and the auto-fix sent them as notes into the wrong project)
+        if not K.same(name, j.get("job") or ""):
             continue
         for upload, text in (j.get("uploads") or {}).items():
             m = re.search(r"[_ ](?:v\d+_)?h(\d+)(?:\.\w+)?(?: \[V\d+\])?$", upload, re.I)   # "<name> [V2]": an older version (frameio_read.js)
@@ -595,10 +626,10 @@ def version_of(name):
 
 def newest_version(name):
     """True when no other preview project of the same job has a higher v<N>."""
-    code = job_code(name)
-    if not code or not os.path.isdir(PREVIEWS):
+    K = jkey()
+    if not K.code(name) or not os.path.isdir(PREVIEWS):
         return True
-    return all(version_of(n) <= version_of(name) for n in os.listdir(PREVIEWS) if job_code(n) == code and os.path.isdir(os.path.join(PREVIEWS, n)))
+    return all(version_of(n) <= version_of(name) for n in os.listdir(PREVIEWS) if K.same(n, name) and os.path.isdir(os.path.join(PREVIEWS, n)))
 
 
 HISTORY_FIELDS = ("id", "timeline", "frame", "tc", "end_tc", "text", "status", "reply", "created", "status_at", "fixed_in", "source", "scope")
@@ -654,21 +685,44 @@ NOWIN = 0x08000000 if os.name == "nt" else 0          # no console window when t
 
 def py_exe():
     """The Python that runs the tools (review_render.py, warn_fix.py, capcut_export.py). Inside peeak.exe sys.executable
-    is the app itself and the app's .venv lacks cv2, so then: env PEEAK_PYTHON, else the global Python 3.12, else python."""
+    is the app itself and the app's .venv lacks cv2, so then peeak_paths.python_exe(): env PEEAK_PYTHON, else the global
+    Python 3.12, else python on PATH, else None (never peeak.exe: python_missing() says where it looked)."""
     exe = sys.executable
-    frozen = getattr(sys, "frozen", False) or os.path.basename(exe).lower() not in ("python.exe", "pythonw.exe")
-    if frozen or os.sep + ".venv" + os.sep in exe.lower():
-        return _fresh_paths().python_exe()
+    P = _fresh_paths()
+    if P.in_app() or os.sep + ".venv" + os.sep in exe.lower():
+        return P.python_exe()
     if exe.lower().endswith("pythonw.exe") and os.path.exists(exe[:-11] + "python.exe"):
         return exe[:-11] + "python.exe"
     return exe
 
 
+_OPENED = globals().get("_OPENED") or {}
+
+
+def open_project_page(url, within_s=600):
+    """The Frame.io project in the browser after an export, once per 10 minutes (2026-12-04: each finished export opened
+    another tab, so a few exports in a row left a row of the same page)."""
+    if not url or time.time() - _OPENED.get(url, 0) < within_s:
+        return False
+    _OPENED[url] = time.time()
+    import webbrowser
+    webbrowser.open(url)
+    return True
+
+
 def run_tool(argv, timeout=None, job=None):
     """Run a script with this Python; returns (exit code, output text, the RESULT {...} line it printed or None).
     With a job, the output lines are kept in job['log'] as they come (the page shows the last ones)."""
-    p = subprocess.Popen([py_exe(), "-I", "-X", "utf8"] + argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    import peeak_proc                       # in a job of its own: everything it starts stops with it (2026-12-04)
+    py = py_exe()
+    if not py:                              # never peeak.exe in its place: that started another copy of the app
+        msg = _fresh_paths().python_missing()
+        if job is not None:
+            job["log"] = (job.get("log") or [])[-60:] + [msg[:300]]
+        return 127, msg, None
+    p = peeak_proc.popen([py, "-I", "-X", "utf8"] + argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          encoding="utf-8", errors="replace", creationflags=NOWIN, cwd=os.path.dirname(HERE))
+    peeak_proc.reap(p, grace=20)            # what the tool left running can't hold its output open after it ends
     out, t0 = [], time.time()
     timer = threading.Timer(timeout, lambda: (out.append(f"stopped after {timeout} s"), worker().kill_tree(p))) if timeout else None
     if timer:                               # a silent hang (an encoder stuck) prints nothing, so the loop alone can't see it
@@ -688,6 +742,7 @@ def run_tool(argv, timeout=None, job=None):
         if timer:
             timer.cancel()
     code = p.wait()
+    peeak_proc.close(p)
     res = None
     for line in reversed(out):
         if line.startswith("RESULT "):
@@ -697,6 +752,39 @@ def run_tool(argv, timeout=None, job=None):
                 pass
             break
     return code, "\n".join(out), res
+
+
+def restart_app(force=False):
+    """POST /api/app/restart: (answer, HTTP status). Quits this copy and opens it again."""
+    # (2026-11-25, after the self-diagnosis fixes: some parts load only at a start.) Never while something runs, unless
+    # forced. The new copy is started by this app, so it sees the real %APPDATA% (a Claude tool starting it would see
+    # Claude's private copy).
+    with RUN_LOCK:
+        busy = [k for k, v in RUN.items() if isinstance(v, dict) and v.get("state") == "running"]
+    busy += [w.get("what") for w in (worker().view().get("workers") or [])]
+    if busy and not force:
+        return {"ok": False, "error": f"wait for the {busy[0]} to finish first"}, 409
+    q_ = APP.get("quit")
+    if not q_:
+        return {"ok": False, "error": "only the peeak. app can restart itself"}, 409
+    # this very copy opens again (APP["relaunch"], from peeak_app): never the desktop shortcut, which may point at
+    # another copy (2026-12-04: Restart in the source copy opened the installed one), and never a .py through
+    # its file association (a console python for peeak.'s whole life). A copy started inside the Claude app's
+    # package leaves it again by itself at start (peeak_app.leave_package).
+    argv = APP.get("relaunch") or [sys.executable, os.path.join(HERE, "peeak_app.py")]
+    # The new copy starts now and waits for this one to end (--after-restart: peeak_app never brings this closing
+    # copy forward and quits). Until 2026-12-04 a small Python opened it 5 s later: inside peeak.exe that "Python"
+    # was peeak.exe itself, which brought the closing window forward and quit, so Restart never came back.
+    try:
+        subprocess.Popen(list(argv) + ["--after-restart"], creationflags=0x00000008 | 0x00000200, close_fds=True,
+                         cwd=os.path.dirname(argv[0]) if len(argv) == 1 else HERE)
+    except OSError as e:                 # nothing stopped yet: peeak. stays open
+        return {"ok": False, "error": f"couldn't start peeak. again ({argv[0]}): {e}"}, 500
+    if busy:                             # forced: Claude's runs stop with what they started, never left orphaned
+        worker().stop_all()
+    APP["restarting"] = True             # the app stops reloading the server from here on
+    threading.Timer(1.0, q_).start()
+    return {"ok": True, "back_in_s": 8}, 200
 
 
 _CAPCUT = globals().get("_CAPCUT") or {"seen": None}
@@ -719,18 +807,39 @@ def job_view(j):
     return {k: v for k, v in dict(j).items() if k != "proc"} if j else None   # a copy first: the job thread adds keys
 
 
+def quote_job(jobs, code, title=None, url=None):
+    """The job a quote is for: its Notion page (url), else its name's batch + code (title), else the code while only one batch
+    has it (2026-12-04: the first job with the code was quoted, Batch 44's CR-036 for Batch 48's). (job, None) or (None, why)."""
+    K = jkey()
+    if url:
+        j = next((j for j in jobs if j.get("url") == url), None)
+        if j:
+            return j, None
+    hits = [j for j in jobs if K.same_code(j.get("code"), code)]
+    if title:
+        hits = [j for j in hits if K.same(j.get("title"), title)] or [j for j in hits if not K.batch(j.get("title"))]
+    if len({K.batch(j.get("title")) for j in hits}) > 1:
+        return None, f"two batches have {code}: say which (its Notion name)"
+    return (hits[0], None) if hits else (None, f"no job {code} in the list")
+
+
 def engine_on(project):
     """The job code when peeak.'s engine is writing this project right now (a build, a revision or a notes round), else None:
     the in-place writers (Edit, ⚡ Fix warnings) wait for it."""
     code = job_code(project)
-    e_ = engine()
-    if code and (any(x.get("state") == "working" and x.get("code") == code for x in list(e_.builds_view()) + list(e_.revision_view()))
-                 or code in e_._codes_busy()):
+    e_, K = engine(), jkey()
+    # this job: its code AND batch (2026-12-04: a build of Batch 48's CR-036 held off edits to Batch 44's CR-036). A record that
+    # doesn't say its batch counts for every batch of the code (peeak_key.match)
+    if code and (any(x.get("state") == "working" and K.match(K.label_of(x.get("title"), x.get("code")), project, code)
+                     for x in list(e_.builds_view()) + list(e_.revision_view()))
+                 or e_.busy_job(code, project)):
         return code
     return None
 
 
 NOTION_CALLBACK = "/api/notion/mcp/callback"
+PROJECT_POSTS = ("/api/engine/overrule", "/api/post", "/api/post/done", "/api/export", "/api/warnfix", "/api/notes/send",
+                 "/api/notes", "/api/notes/update", "/api/autofix", "/api/decide")   # the POST routes that act on one project
 CAPCUT_WAITS = ("export", "post", "batch")   # each waits for the video you export in CapCut and takes it by its length
 
 
@@ -854,10 +963,7 @@ def post_job(j):
     try:
         if j.get("folder"):
             os.startfile(j["folder"])
-        url = engine().settings().get("frameio_project_url")
-        if url:
-            import webbrowser
-            webbrowser.open(url)
+        open_project_page(engine().settings().get("frameio_project_url"))
     except Exception:
         pass
     j["stage"] = "All filed: drag them into Frame.io (the folder and your project are open), then press Uploaded"
@@ -890,35 +996,45 @@ def batch_candidates():
             except Exception:
                 continue
             hooks = [t for t in (idx.get("order") or list(idx["timelines"])) if re.match(r"(?i)^H\d+$", t)]
-            if hooks and (code not in projs or (idx.get("rendered") or "") > (projs[code]["rendered"] or "")):
-                projs[code] = {"project": n, "code": code, "rendered": idx.get("rendered"), "hooks": hooks}
-    want, why = {}, {}
+            lk = jkey().label(n)              # one entry per job (batch + code), never per code
+            if hooks and (lk not in projs or (idx.get("rendered") or "") > (projs[lk]["rendered"] or "")):
+                projs[lk] = {"project": n, "code": code, "rendered": idx.get("rendered"), "hooks": hooks}
+    # one entry per JOB (batch + code, peeak_key), never per code: two batches of one code are two jobs (2026-12-04)
+    K, want, why = jkey(), {}, {}
+
+    def jk(code, title):
+        return K.label(title) if K.same_code(title, code) else (f"|{K.code(code)}" if K.code(code) else "")
     try:
         for j in (start_screen().jobs().get("jobs") or []):
             if j.get("code") and j.get("kind") in ("doing", "revision"):
-                want[j["code"]] = j.get("title") or j.get("name") or j["code"]
-                why[j["code"]] = "in revision" if j.get("kind") == "revision" else "being worked on"
+                t = j.get("title") or j.get("name") or j["code"]
+                want[jk(j["code"], t)] = (j["code"], t)
+                why[jk(j["code"], t)] = "in revision" if j.get("kind") == "revision" else "being worked on"
     except Exception:
         pass
     try:
         eng = engine()
         for r in eng.revision_view():
             if r.get("state") == "done" and not r.get("posted") and r.get("code"):
-                want.setdefault(r["code"], r.get("title") or r["code"])
-                why[r["code"]] = "revision fixed by peeak."
+                k = jk(r["code"], r.get("title") or r["code"])
+                want.setdefault(k, (r["code"], r.get("title") or r["code"]))
+                why[k] = "revision fixed by peeak."
         for b in eng.builds_view():
             if b.get("state") == "done" and b.get("code"):
-                want.setdefault(b["code"], b.get("title") or b["code"])
-                why.setdefault(b["code"], "built by peeak.")
-        posted = {e.get("code") for e in (eng.history().get("jobs") or {}).values() if e.get("posted")}
+                k = jk(b["code"], b.get("title") or b["code"])
+                want.setdefault(k, (b["code"], b.get("title") or b["code"]))
+                why.setdefault(k, "built by peeak.")
+        posted = {jk(e.get("code"), e.get("title")) for e in (eng.history().get("jobs") or {}).values() if e.get("posted")}
     except Exception:
         posted = set()
+    want.pop("", None)
     out = []
-    for code, title in want.items():
-        p = projs.get(code)
+    for k, (code, title) in want.items():
+        hit = K.pick([x["project"] for x in projs.values()], code, title)      # this job's own batch, never the other's
+        p = max((projs[K.label(n)] for n in hit), key=lambda x: x["rendered"] or "", default=None)
         if not p:
             continue
-        out.append(dict(p, title=title, why=why.get(code, ""), go=list(p["hooks"]), subset=False, posted_before=code in posted))
+        out.append(dict(p, title=title, why=why.get(k, ""), go=list(p["hooks"]), subset=False, posted_before=k in posted))
     out.sort(key=lambda c: c["rendered"] or "")
     return out
 
@@ -985,10 +1101,7 @@ def batch_job(j):
     j["result"] = {"ok": bool(done), "jobs": len(done), "hooks": sum(len(it["filed"]) for it in done)}
     if done:
         try:
-            url = engine().settings().get("frameio_project_url")
-            if url:
-                import webbrowser
-                webbrowser.open(url)
+            open_project_page(engine().settings().get("frameio_project_url"))
         except Exception:
             pass
     j["stage"] = (f"{j['result']['hooks']} video{'s' if j['result']['hooks'] != 1 else ''} from {len(done)} job{'s' if len(done) != 1 else ''} filed: "
@@ -1210,11 +1323,11 @@ def context(idx, timeline, frame):
 # ---------- debug mode (2026-11-19): what the server did, for the page's 🐞 panel ----------
 DEBUG_DIR = os.path.join(HERE, "debug")
 REPORTS = os.path.join(DEBUG_DIR, "reports")
-STARTED = time.time()
+STARTED = globals().get("STARTED", time.time())
 SERVER_FILE = os.path.abspath(__file__)
 SERVER_MTIME = os.path.getmtime(SERVER_FILE)
-REQS = collections.deque(maxlen=400)      # the last requests: time, method, path, answer code, ms, bytes
-ERRS = collections.deque(maxlen=60)       # handled errors, with their tracebacks
+REQS = globals().get("REQS") or collections.deque(maxlen=400)      # the last requests: time, method, path, answer code, ms, bytes
+ERRS = globals().get("ERRS") or collections.deque(maxlen=60)       # handled errors, with their tracebacks
 STATS = globals().get("STATS", {"requests": 0, "errors": 0, "bytes": 0})
 STATS_LOCK = globals().get("STATS_LOCK", threading.Lock())
 OPT = {"port": 8765, "verbose": False}
@@ -1337,26 +1450,29 @@ def cooking_payload():
     except Exception:
         pass
     try:                               # the engine's background builds: the full Notion name, the studio's exact step
-        pc, eng = _fresh("peeak_cooking"), engine()
-        have = {i.get("code") for i in ck.get("items") or []}
+        pc, eng, K = _fresh("peeak_cooking"), engine(), jkey()
+        # what's on the stove already, by job (batch + code): Batch 48's CR-036 cooking doesn't hide Batch 44's (2026-12-04)
+        have = [K.label_of(i.get("project") if K.code(i.get("project")) else i.get("title"), i.get("code"))
+                for i in ck.get("items") or [] if i.get("code")]
+        cooking_now = lambda title, code: any(K.match(h, title, code) for h in have)
         for r in eng.notes_view():     # the user's own sent notes, fixed by the engine
-            if r.get("state") == "working" and r.get("code") not in have:
+            if r.get("state") == "working" and not cooking_now(r.get("project"), r.get("code")):
                 ck.setdefault("items", []).append(_counted({"id": f"notes|{r['key']}", "kind": "fix", "code": r["code"], "title": f"Your notes · {r.get('project')}",
                                                    "project": r.get("project"), "step": None, "of": None, "progress": None,
                                                    "text": r.get("step") or "Fixing your notes", "done": False, "failed": False,
                                                    "started": r.get("started_t"), "live": r.get("step")},
                                                    *notes_progress(r.get("project"), set(r.get("ids") or []))))
         for p in eng.preps_view():     # prep on arrival: downloading and prepping a new job before its Start
-            if p.get("state") == "working" and p.get("code") not in have:
-                ck.setdefault("items", []).append({"id": f"prep|{p['code']}|{p.get('started')}", "kind": "prep", "code": p["code"],
+            if p.get("state") == "working" and not cooking_now(p.get("title"), p.get("code")):
+                ck.setdefault("items", []).append({"id": f"prep|{p.get('key') or p['code']}|{p.get('started')}", "kind": "prep", "code": p["code"],
                                                    "title": f"Prep · {p.get('title') or p['code']}", "project": None, "step": None,
                                                    "of": None, "progress": None, "text": p.get("step") or "Downloading the footage",
                                                    "done": False, "failed": False, "started": p.get("started_t"), "live": p.get("step")})
         for b in eng.builds_view():
             queued = b.get("state") == "queued" and b.get("manual")    # started in peeak., waiting for a free worker
-            if (b.get("state") not in ("working", "done", "failed") and not queued) or b.get("code") in have:
+            if (b.get("state") not in ("working", "done", "failed") and not queued) or cooking_now(b.get("title"), b.get("code")):
                 continue
-            ss = pc.build_steps(b["code"]) if b.get("state") == "working" else None   # exact, from the step files
+            ss = pc.build_steps(b["code"], b.get("title")) if b.get("state") == "working" else None   # exact, from the step files
             ck.setdefault("items", []).append(dict({"id": f"build|{b['key']}|{b.get('queued_at')}", "kind": "build", "code": b.get("code"),
                                                "title": b.get("title") or b.get("code"), "project": b.get("project"),
                                                "text": (ss["current"] if ss else b.get("step")) or "",
@@ -1386,7 +1502,8 @@ def build_info():
     now = mt(SERVER_FILE)
     return {"page": max(mt(f) or 0 for f in [os.path.join(WEB, "index.html"), os.path.join(WEB, "app.css")] + page_files()), "server_file": now, "server_loaded": SERVER_MTIME,
             "started": STARTED, "restart_needed": bool(now and now > SERVER_MTIME + 1), "version": app_version(),
-            "app": APP.get("info"), "pid": os.getpid(), "port": OPT["port"]}
+            "app": APP.get("info"), "pid": os.getpid(), "port": OPT["port"], "home": HERE,
+            "profile": os.environ.get("PEEAK_PROFILE") or ""}   # which copy answers: peeak_app.same_home, check.py
 
 
 def marker_note(pdir, key, mk, reason="", at=None, auto=False):
@@ -1444,23 +1561,32 @@ def fio_watch():
 
 
 def newest_projects():
-    """{job code: newest preview project name} for every job with previews."""
-    best = {}
+    """{job key "batch|CODE" (peeak_key.label): newest preview project name} for every job with previews. Keyed by batch AND
+    code (2026-12-04): keyed by the code, Batch 44's CR-036 and Batch 48's were one job and the newer one hid the other."""
+    best, K = {}, jkey()
     if os.path.isdir(PREVIEWS):
         for n in os.listdir(PREVIEWS):
-            c = job_code(n)
+            c = K.label(n)
             if c and os.path.isfile(os.path.join(PREVIEWS, n, "index.json")) and (c not in best or version_of(n) > version_of(best[c])):
                 best[c] = n
     return best
 
 
+def newest_project(code, title=None):
+    """The newest preview project of one job: by its code and the batch in its title (peeak_key.pick). Two batches with
+    that code and no title to tell them apart: None, never a guess."""
+    names = list(newest_projects().values())
+    hits = jkey().pick(names, code, title)
+    return max(hits, key=version_of) if hits else None
+
+
 def fio_markers_now():
     """[(project, marker)] of every Frame.io comment, on each job's newest preview version."""
-    w = fio_watch()
-    codes = {job_code(j.get("job") or "") for j in (w.get("jobs") or {}).values() if j.get("uploads")}
+    w, K = fio_watch(), jkey()
+    jobs = [j.get("job") or "" for j in (w.get("jobs") or {}).values() if j.get("uploads")]
     out = []
-    for code, name in newest_projects().items():
-        if code not in codes:
+    for name in newest_projects().values():
+        if not any(K.same(name, j) for j in jobs):
             continue
         pdir = os.path.join(PREVIEWS, name)
         try:
@@ -1478,7 +1604,7 @@ def fio_auto_set(on):
 
 
 def _fio_auto_set(on):
-    st = jload(FIO_AUTO, {}) or {}
+    st = jstrict(FIO_AUTO, {})
     if on and not st.get("on"):     # switched on: what's there now isn't new; only later comments are fixed
         st.update(on=True, since=time.strftime("%Y-%m-%d %H:%M:%S"), seen=sorted({m["key"] for _, m in fio_markers_now()}))
     elif not on:
@@ -1498,7 +1624,10 @@ def fio_auto_once():
 
 
 def _fio_auto_once():
-    st = jload(FIO_AUTO, {}) or {}
+    try:
+        st = jstrict(FIO_AUTO, {})
+    except OSError:                       # busy for now: the next beat tries again (never saved over as empty)
+        return 0
     if not st.get("on"):
         return 0
     seen, made, made_old = set(st.get("seen") or []), 0, False
@@ -1507,8 +1636,8 @@ def _fio_auto_once():
         pdir = os.path.join(PREVIEWS, name)
         if (m["key"] in seen or m.get("decision")) and not reused_key(load_notes(pdir), m):
             continue                      # known (a new version's #1 with new words isn't: reused_key)
-        if eng.claimed(job_code(name)):   # the engine owns this job's round (PR-ENGINE-01 step 0): no second producer
-            continue
+        if eng.claimed(job_code(name), name):   # the engine owns this job's round (PR-ENGINE-01 step 0): no second producer
+            continue                      # (this batch's job: a claim that names another batch of the code isn't this one's)
         if is_old_comment(m):             # an old comment read late (past #10 before the full read): never a new fix
             seen.add(m["key"])
             made_old = True
@@ -1519,7 +1648,10 @@ def _fio_auto_once():
             ai_job = False
         with LOCK:
             dp = os.path.join(pdir, "decisions.json")
-            dec = jload(dp, {}) or {}
+            try:
+                dec = jstrict(dp, {})
+            except OSError:               # busy: this comment waits for the next beat
+                continue
             notes = load_notes(pdir)
             if any(same_comment(x, m) for x in notes):   # a note exists already (an engine round's): never a second one
                 seen.add(m["key"])
@@ -1758,6 +1890,15 @@ def autosetup_job():
                              "detail": (f"Connected: {', '.join(have)}" if have else "None found") + (f" · not on this Claude account: {', '.join(miss)}" if miss else "")}
         else:
             st["connect"] = {"ok": None, "detail": "Waits for the Claude sign-in"}
+        # the Notion job boards' views (2026-12-11): found here, so no Claude tab has to "set up peeak" first
+        if (st.get("connect") or {}).get("ok"):
+            st["boards"] = {"state": "running", "detail": "Finding your job boards in Notion (about a minute)…"}
+            fv = engine().find_views(force=True)
+            st["boards"] = {"ok": bool(fv.get("ok")), "detail": (f"Found {len(fv.get('views') or [])} job views"
+                            + (f" · not found: {', '.join(fv['missing'])}" if fv.get("missing") else "")) if fv.get("ok")
+                            else (fv.get("error") or "Not found") + " · Setup ▸ Find my job boards tries again"}
+        else:
+            st["boards"] = {"ok": None, "detail": "Needs Notion on your Claude account"}
         s = engine().set_settings({"keep_awake": True})
         auto = [n for k, n in (("auto_revisions", "fixing revisions"), ("auto_builds", "building new jobs")) if s.get(k)]
         st["defaults"] = {"ok": True, "detail": "Keeps Windows awake while work runs · " + (f"already on: {' and '.join(auto)} by itself" if auto else
@@ -1896,13 +2037,13 @@ def reused_key(notes, m):
     return bool(mine) and not any(same_comment(n, m) for n in mine)
 
 
-def fio_covered(code):
+def fio_covered(code, title=None):
     """For peeak_engine.covered_tick (A7, 2026-11-24): is every Frame.io comment on the job's newest version handled through
     peeak. notes already? Each needs a note made from it that is done, or open with a question for the user; a sent or
     working one is still being fixed. A comment the user dismissed counts as handled."""
-    name = newest_projects().get(str(code or "").upper())
+    name = newest_project(code, title)
     if not name:
-        return {"covered": False, "why": "no previews"}
+        return {"covered": False, "why": "no previews (or two batches with this code and no title to tell them apart)"}
     pdir = os.path.join(PREVIEWS, name)
     mks = [m for m in markers(pdir, load_index(pdir))["markers"] if m.get("src") == "frameio"]
     if not mks:
@@ -1928,7 +2069,7 @@ def fio_covered(code):
     return {"covered": True, "n": len(mks), "asked": asked, "project": name}
 
 
-def engine_prep(code):
+def engine_prep(code, title=None):
     """Get a revision round ready while its comments settle (Phase 3 speed, 2026-11-23): this round's Frame.io comments
     become notes on the job's newest version (the auto-fix leaves engine-claimed jobs alone, so nothing else makes them),
     each gets a still of its frame, a quick sort by a small model (quick lane or judgement, with a one-line plan), and clip
@@ -1936,9 +2077,9 @@ def engine_prep(code):
     if not PREP_LOCK.acquire(timeout=900):
         return {"ok": False, "busy": True, "error": "another prep is running"}
     try:
-        name = newest_projects().get(str(code).upper())
+        name = newest_project(code, title)
         if not name:
-            return {"ok": False, "error": f"no previews for {code}"}
+            return {"ok": False, "error": f"no previews for {code}" + (f" ({title})" if title else "")}
         pdir = os.path.join(PREVIEWS, name)
         idx = load_index(pdir)
         mks = [m for m in markers(pdir, idx)["markers"] if m.get("src") == "frameio"]
@@ -2135,7 +2276,7 @@ def engine_loop(gen):
                 items = _fresh("peeak_cooking").cooking(PREVIEWS, run, os.path.join(HERE, "requests"), version_of, job_code).get("items") or []
             except Exception:
                 items = []
-            exporting = any((RUN.get(k) or {}).get("state") == "running" for k in ("export", "post"))
+            exporting = any((RUN.get(k) or {}).get("state") == "running" for k in CAPCUT_WAITS)
             busy = any(not i.get("done") and not i.get("failed") and i.get("kind") != "export" for i in items)
             try:
                 learn_durations(items)              # the pot's estimates learn from finished work
@@ -2477,7 +2618,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/history":           # Job history: every job with its posted and uploaded dates
                 return self.send_json(engine().history())
             if u.path == "/api/jobs/comments":     # a job's strategist comments on Frame.io, each with what peeak. did about it
-                return self.send_json(_fresh("peeak_jobs").comments(q.get("code")))
+                return self.send_json(_fresh("peeak_jobs").comments(q.get("code"), q.get("title")))
             if u.path == "/api/standing":          # Standing answers: the user's standing decisions + the always-ask list
                 return self.send_json(dict(_fresh("peeak_standing").view(), questions=engine().questions()))
             if u.path == "/api/cooking/wait":      # answers the moment a job's file changes (or after 25 s with no change)
@@ -2536,6 +2677,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(worker().view())
             if u.path == "/api/autosetup":         # how "Let Claude handle it" is getting on
                 return self.send_json(dict(AUTOSET))
+            if u.path == "/api/setup/wizard":      # where the first-run setup is (peeak_wizard.py): the page draws it from this
+                return self.send_json(_fresh("peeak_wizard").get())
             if u.path == "/api/worker/auth":       # the welcome's sign-in step asks again (fresh=1 skips the 60 s cache)
                 return self.send_json(worker().auth(force=q.get("fresh") == "1"))
             if u.path in ("/api/media/thumb", "/api/media/preview", "/api/library/thumb", "/api/library/preview"):
@@ -2569,12 +2712,12 @@ class H(BaseHTTPRequestHandler):
                         rec.attach(out.get("jobs") or [], rec.context(pj, eng, _fresh("peeak_cooking"), PREVIEWS, os.path.join(HERE, "notifications.json")))
                         out["engine"] = {k: eng.settings().get(k) for k in ("auto_builds", "auto_revisions", "max_jobs", "ai_jobs", "paused", "auto_prep")}
                         try:                       # prep on arrival (peeak_engine.intake_tick): prepping / prepped on the row
-                            pv_ = {p.get("code"): p for p in eng.preps_view()}
+                            pv_ = {p.get("key"): p for p in eng.preps_view()}   # per job (its Notion page), not per code
                             for j in out.get("jobs") or []:
-                                p = pv_.get(j.get("code"))
+                                p = eng.prep_of(pv_, j)
                                 if p:
                                     j["prep"] = {k: p.get(k) for k in ("state", "step", "ended")}
-                                elif j.get("kind") == "new" and eng.prepped(j.get("code")):
+                                elif j.get("kind") == "new" and eng.prepped(j.get("code"), j.get("title")):
                                     j["prep"] = {"state": "done", "step": "Prepped: Start begins at the edit"}
                         except Exception:
                             pass
@@ -2677,7 +2820,8 @@ class H(BaseHTTPRequestHandler):
                 src = os.path.join(os.environ.get("APPDATA") or "", "peeak")
                 dst = os.path.join(HERE, "cache", "appdata_export")
                 shutil.rmtree(dst, ignore_errors=True)
-                shutil.copytree(src, dst, ignore=shutil.ignore_patterns("webview", "*.tmp", "notion.json", "telegram.json", "notion_mcp.json"))
+                shutil.copytree(src, dst, ignore=shutil.ignore_patterns("webview", "*.tmp", "notion.json", "telegram.json",
+                                                                       "notion_mcp.json", "connections.json", "auto_connections.json"))
                 return self.send_json({"ok": True, "from": src, "to": dst, "files": sorted(os.listdir(dst))})
             if u.path == "/api/diagnose" and self.client_address[0] == "127.0.0.1":   # peeak.'s self-diagnosis (peeak_diagnose.py)
                 eng = engine()
@@ -2689,7 +2833,8 @@ class H(BaseHTTPRequestHandler):
                 if c:
                     if not pm._code(c):
                         return self.send_json({"error": "a job code like CR-052 is needed"}, 400)
-                    return self.send_json(dict(pm.job(c), digest=pm.digest(c)))
+                    t_ = q.get("title") or None        # the job's Notion name or project: its batch's memory (2026-12-04)
+                    return self.send_json(dict(pm.job(c, t_), digest=pm.digest(c, title=t_)))
                 return self.send_json({"jobs": pm.jobs(), "feed": pm.feed(40), "journal": pm.claude_memory_dir()})
             if u.path == "/api/lessons":           # Setup ▸ What peeak. learned (peeak_learn.py)
                 return self.send_json(_fresh("peeak_learn").view())
@@ -2738,7 +2883,9 @@ class H(BaseHTTPRequestHandler):
                 if not jobs:
                     return self.send_json({"error": f"no job {code} in the list"}, 404)
                 recs = rec.attach(jobs, rec.context(pj, eng, _fresh("peeak_cooking"), PREVIEWS, os.path.join(HERE, "notifications.json")))
-                return self.send_json(dict(jobs[0], record=recs.get(code)))
+                if q.get("title"):                 # two batches of one code: the title (its batch) says which
+                    jobs = [j for j in jobs if jkey().same(j.get("title"), q["title"])] or jobs
+                return self.send_json(dict(jobs[0], record=jkey().find(recs, jobs[0].get("title"), code)))
             if u.path == "/api/batch/candidates":
                 return self.send_json({"ok": True, "jobs": batch_candidates(), "running": job_view(RUN.get("batch"))})
             if u.path == "/api/capcut":
@@ -2811,7 +2958,10 @@ class H(BaseHTTPRequestHandler):
         except (KeyError, FileNotFoundError, IndexError) as e:
             record_error(self, e)
             self.send_json({"error": f"not found: {e}"}, 404)
-        except (subprocess.SubprocessError, OSError, ValueError) as e:     # e.g. ffmpeg failed on a sprite
+        except ValueError as e:                # a bad query value (?n=abc) or an unreadable path: the asker's to fix
+            record_error(self, e)
+            self.send_json({"error": f"{e.__class__.__name__}: {str(e)[:200]}"}, 400)
+        except (subprocess.SubprocessError, OSError) as e:     # e.g. ffmpeg failed on a sprite
             record_error(self, e)
             self.send_json({"error": f"{e.__class__.__name__}: {str(e)[:200]}"}, 500)
 
@@ -2851,6 +3001,8 @@ class H(BaseHTTPRequestHandler):
                 pj = start_screen()
                 try:
                     if u.path == "/api/editor":
+                        if body.get("clear") is True:      # the setup's "not you?" with nobody saved before the pick
+                            return self.send_json(pj.clear_editor(run_tool, TOOLS))
                         return self.send_json(pj.set_editor(run_tool, TOOLS, body.get("name"), body.get("id"), body.get("email")))
                     if u.path == "/api/jobs/request":
                         # Start job builds in peeak. itself now (user, 2026-11-23: no BETA-01 tab, one worker per job)
@@ -2858,7 +3010,8 @@ class H(BaseHTTPRequestHandler):
                             return self.send_json(engine().queue_build(body.get("job") or {}))
                         return self.send_json(pj.request(body.get("kind"), body.get("job"), body.get("ask")))
                     if u.path == "/api/jobs/cancel" and body.get("code"):
-                        return self.send_json(engine().cancel_build(str(body.get("code"))))
+                        # which job: its Notion page (key) or name (title); the code alone only while one batch waits
+                        return self.send_json(engine().cancel_build(str(body.get("code")), body.get("title"), body.get("key")))
                     if u.path == "/api/jobs/cancel":
                         return self.send_json(pj.cancel(body.get("file")))
                     return self.send_json(pj.set_key(body.get("key")))      # the key itself is never sent back
@@ -2942,7 +3095,7 @@ class H(BaseHTTPRequestHandler):
                 out = []
                 for k in idxs:
                     if 0 <= k < len(items) and items[k].get("filed") and not items[k].get("uploaded"):
-                        r = engine().mark_posted_code(items[k]["code"])
+                        r = engine().mark_posted_code(items[k]["code"], title=items[k].get("project") or items[k].get("title"))
                         items[k]["uploaded"] = time.strftime("%H:%M:%S")
                         out.append({"i": k, "code": items[k]["code"], "title": items[k]["title"], "notion": r.get("notion")})
                 return self.send_json({"ok": True, "marked": out})
@@ -3002,9 +3155,9 @@ class H(BaseHTTPRequestHandler):
                 ai, s = _fresh("peeak_ai"), engine().settings()
                 if u.path == "/api/ai/quote":
                     code = str(body.get("code") or "").strip().upper()
-                    job = next((j for j in (start_screen().jobs().get("jobs") or []) if j.get("code") == code), None)
+                    job, err = quote_job(start_screen().jobs().get("jobs") or [], code, body.get("title"), body.get("url"))
                     if not job:
-                        return self.send_json({"error": f"no job {code} in the list"}, 404)
+                        return self.send_json({"error": err}, 409 if "two batches" in err else 404)
                     if not (job.get("ai") or ai.is_ai(job.get("title"))):
                         return self.send_json({"error": f"{code} isn't an AI job: it's a clip job for BETA 0.05"}, 400)
                     res = ai.quote(job, s)
@@ -3020,7 +3173,7 @@ class H(BaseHTTPRequestHandler):
                 if u.path == "/api/ai/go":
                     return self.send_json(ai.go_on(key, s))
                 if u.path == "/api/ai/finished":   # the job's own Claude tab finished it: its FULL videos are the result
-                    return self.send_json(ai.finished(key))
+                    return self.send_json(ai.finished(key, str(body.get("title") or "") or None))
                 if u.path == "/api/ai/decline":
                     return self.send_json(ai.decline(key))
                 f = ai.folder_of(key)
@@ -3113,27 +3266,7 @@ class H(BaseHTTPRequestHandler):
                                     body.get("src") or "tool", body.get("chime"))
                 return self.send_json({"ok": True, "queued": os.path.basename(p)})
             if u.path == "/api/app/restart" and self.client_address[0] == "127.0.0.1":
-                # quit and open again (2026-11-25, after the self-diagnosis fixes: some parts load only at a start). Never
-                # while something runs; the new copy is started by this app, from the desktop shortcut, so it sees the
-                # real %APPDATA% (a Claude tool starting it would see Claude's private copy)
-                with RUN_LOCK:
-                    busy = [k for k, v in RUN.items() if isinstance(v, dict) and v.get("state") == "running"]
-                busy += [w.get("what") for w in (worker().view().get("workers") or [])]
-                if busy and not body.get("force"):
-                    return self.send_json({"ok": False, "error": f"wait for the {busy[0]} to finish first"}, 409)
-                q_ = APP.get("quit")
-                if not q_:
-                    return self.send_json({"ok": False, "error": "only the peeak. app can restart itself"}, 409)
-                if busy:                             # forced: Claude's runs stop with what they started, never left orphaned
-                    worker().stop_all()
-                APP["restarting"] = True             # the app stops reloading the server from here on
-                lnk = os.path.join(HOME, "Desktop", "peeak..lnk")
-                target = lnk if os.path.isfile(lnk) else os.path.join(HERE, "peeak_app.py")
-                # a small detached Python opens it once this app is gone (a cmd /c line lost the path's quotes, 2026-11-25)
-                subprocess.Popen([py_exe(), "-I", "-c", f"import os, time; time.sleep(5); os.startfile({target!r})"],
-                                 creationflags=0x00000008 | 0x00000200 | 0x08000000, close_fds=True, cwd=HERE)
-                threading.Timer(1.0, q_).start()
-                return self.send_json({"ok": True, "back_in_s": 8})
+                return self.send_json(*restart_app(body.get("force")))
             if u.path == "/api/app/focus":        # a second launch of peeak.exe: bring the open window forward
                 f = APP.get("focus")
                 if f:
@@ -3161,9 +3294,16 @@ class H(BaseHTTPRequestHandler):
                 if call == "always":
                     return self.send_json(S.set_always(body.get("items")))
                 return self.send_json({"error": "standing calls: add, update, delete, always"}, 404)
+            if u.path == "/api/setup/wizard":      # the first-run setup writes each change as it happens (peeak_wizard.py)
+                try:
+                    return self.send_json(dict(_fresh("peeak_wizard").update(body), ok=True))
+                except (ValueError, TypeError) as e:
+                    return self.send_json({"ok": False, "error": str(e)}, 400)
             if u.path == "/api/autosetup":         # "Let Claude handle it": library, connections, defaults, in the background
                 with _AUTOSET_LOCK:
-                    start = AUTOSET.get("state") != "running"
+                    # once done, it isn't run again because the checklist was drawn again (2026-12-04: every redraw wiped the
+                    # rows and asked Claude about the connections again); {"again": true} runs it again on purpose
+                    start = AUTOSET.get("state") not in ("running", "done") or body.get("again") is True
                     if start:
                         AUTOSET.update(state="running", steps={}, started=time.strftime("%Y-%m-%d %H:%M:%S"))
                 if start:
@@ -3172,6 +3312,13 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(dict(AUTOSET))
             if u.path == "/api/notion/findme":     # the welcome: find the editor in Notion by name (peeak.'s background Claude)
                 return self.send_json(engine().find_me(body.get("name")))
+            if u.path == "/api/notion/views":      # Setup ▸ Find my job boards: the Notion views, found by peeak.'s own Claude
+                return self.send_json(engine().find_views(force=True))
+            if u.path == "/api/setup/workdir":     # Setup ▸ Job folders: where this PC's job folders go
+                try:
+                    return self.send_json(dict(_fresh_paths().set_work(body.get("path")), ok=True))
+                except ValueError as e:
+                    return self.send_json({"ok": False, "error": str(e)})
             if u.path == "/api/engine/close":      # a waiting or stopped Frame.io round whose comments were fixed another way
                 if not body.get("key"):
                     return self.send_json({"error": "key is needed"}, 400)
@@ -3211,6 +3358,8 @@ class H(BaseHTTPRequestHandler):
                     return self.send_json({"error": "no posted folder yet"}, 404)
                 os.startfile(f)
                 return self.send_json({"ok": True})
+            if u.path not in PROJECT_POSTS:      # an unknown route: 404, not a 400 about a missing "project"
+                return self.send_json({"error": "not found"}, 404)
             pdir = safe_project(body["project"])
             if u.path == "/api/engine/overrule":  # Decided for you ▸ Overrule: the other way becomes an open note on that project
                 idx = load_index(pdir)
@@ -3241,7 +3390,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(job_view(j))
             if u.path == "/api/post/done":        # "Uploaded": the posted date in Job history, and the Notion page for the Status
                 code = job_code(body["project"])
-                return self.send_json(engine().mark_posted_code(code))
+                return self.send_json(engine().mark_posted_code(code, title=body["project"]))   # this batch's job, not the code's
             if u.path in ("/api/export", "/api/warnfix"):   # long jobs run in the background; /api/jobs follows them
                 try:
                     if u.path == "/api/export":
@@ -3306,7 +3455,7 @@ class H(BaseHTTPRequestHandler):
                     notes.append(n)
                     save_notes(pdir, notes)
                     try:                    # the job's persistent memory: what the user asked for, where (peeak_memory.py)
-                        _fresh("peeak_memory").record(job_code(body["project"]), "note", "The user's note on " + str(body.get("project")) + f" {tl} at {n['tc']}: {n['text']}")
+                        _fresh("peeak_memory").record(job_code(body["project"]), "note", title=body["project"], text="The user's note on " + str(body.get("project")) + f" {tl} at {n['tc']}: {n['text']}")
                     except Exception:
                         pass
                     return self.send_json(n)
@@ -3336,7 +3485,7 @@ class H(BaseHTTPRequestHandler):
                     return self.send_json(autofix_state(body["project"]))
                 if u.path == "/api/decide":     # a review marker: send it to the editor as a note, dismiss it, or undo
                     dp = os.path.join(pdir, "decisions.json")
-                    dec = jload(dp, {}) or {}
+                    dec = jstrict(dp, {})
                     key, what = body["key"], body.get("decision")
                     if what == "undo":
                         old = dec.pop(key, None)
@@ -3508,6 +3657,10 @@ def serve(port, verbose=False):
     """Bind the server and return it; the caller runs serve_forever() (on a thread in the app) and shutdown() to stop it."""
     OPT["port"], OPT["verbose"] = port, verbose
     os.makedirs(PREVIEWS, exist_ok=True)
+    try:                                     # a new PC gets its job and export folders (peeak_paths.ensure_work, 2026-12-11)
+        _fresh_paths().ensure_work()
+    except Exception:
+        ERRS.append({"at": stamp_ms(), "path": "ensure_work", "error": traceback.format_exc()[-600:], "trace": ""})
     s = ThreadingHTTPServer(("127.0.0.1", port), H)
     s.daemon_threads = True
     start_watch()

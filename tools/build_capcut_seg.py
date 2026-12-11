@@ -25,6 +25,39 @@ if MC.capcut_running():
     sys.exit("Quit CapCut first.")
 if os.path.exists(os.path.join(C.ROOT, NAME)):
     sys.exit("refusing to overwrite " + NAME)
+
+
+def projects_using(folder):
+    """2026-12-05: the CapCut projects (folders under the drafts root, CapCut's trash included) whose timelines use a
+    file in `folder`. The VO clips below are rewritten in place, so a project already using them would play the new cut."""
+    key = os.path.abspath(folder).replace("\\", "/").rstrip("/").lower() + "/"
+    hits = set()
+    for root, dirs, files in os.walk(C.ROOT):
+        dirs[:] = [d for d in dirs if not d.startswith(("_", ".cloud_cache"))]
+        if os.path.normcase(os.path.abspath(root)) == os.path.normcase(os.path.abspath(C.ROOT)):
+            continue                   # CapCut's own list files, not a project
+        for f in files:
+            if f.endswith(".json") or f == "template-2.tmp":
+                try:
+                    t = open(os.path.join(root, f), encoding="utf-8", errors="ignore").read()
+                except OSError:
+                    continue
+                if key in t.replace("\\\\", "/").replace("\\", "/").lower():
+                    rel = os.path.relpath(root, C.ROOT).split(os.sep)
+                    hits.add(os.path.join(*rel[:2]) if rel[0] == ".recycle_bin" else rel[0])
+    return sorted(hits)
+
+
+# R-CAPCUT-03: one project per job. The VO clips in _edit\audio_segments belong to the project built from them; a second
+# build (another name, a test, or one REFUSED below after the clips are written) used to overwrite them under V1.
+_SEGDIR = os.path.join(g.get("ED", ""), "audio_segments")
+if os.path.isdir(_SEGDIR) and any(f.lower().endswith(".wav") for f in os.listdir(_SEGDIR)):
+    _users = projects_using(_SEGDIR)
+    if _users:
+        sys.exit("REFUSED: the VO clips in " + _SEGDIR + " are used by the CapCut project(s) " + ", ".join(_users) +
+                 " (R-CAPCUT-03: one project per job, fixed in place). Building again would change that project's voice. "
+                 "Fix it in place with quick_fix.py, or delete it in CapCut (and empty CapCut's trash) before building again. "
+                 "Nothing was written.")
 AUDIO = ED + r"\final_audio.wav"
 SRCP = g.get("src_path", lambda c: MAIN)   # C-80: a job can link some A-roll clips to another file (stabilized hooks)
 APATHS = {SRCP(c) for c in cut} | {MAIN}

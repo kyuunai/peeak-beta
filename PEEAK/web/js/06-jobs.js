@@ -5,7 +5,6 @@ function ask(title, html, okText, onOk) {
   $("#askyes").onclick = () => { $("#asksheet").classList.remove("show"); onOk && onOk(); };
   $("#askno").onclick = () => $("#asksheet").classList.remove("show");
 }
-const nextVersion = name => { const m = /^(.*) v(\d+)$/.exec(name || ""); return m ? `${m[1]} v${+m[2] + 1}` : `${name} v2`; };
 // ---------- background jobs: export from CapCut, one-click warning fixes (2026-11-20) ----------
 let JOBS = {}, jobTimer = null;
 async function pollJobs() {
@@ -214,12 +213,20 @@ function drawEngine(e) {
       <div class="hsetrow"><span>Upload</span><select id="heup"><option value="manual"${s.upload_mode !== "auto" ? " selected" : ""}>Manual: peeak. exports and opens Frame.io, you drag</option><option value="auto" disabled>Auto: needs Frame.io API access</option></select></div>
       <div class="hsetrow"><span>Manly Review link</span><input type="text" id="herev" placeholder="https://… (from the lead's message): finished ads are checked there before Frame.io" value="${esc(s.review_url || "")}" style="flex:1;min-width:200px"></div>
       <div class="hsetrow"><span>Downloads folder</span><input type="text" id="hedl" placeholder="pictures and emojis that aren't in the library (empty = your Downloads)" value="${esc(s.downloads_dir || "")}" style="flex:1;min-width:200px"></div>
-      <div class="hsetrow"><span>Check Notion every</span>${num("henot", s.notion_every_min || 1, 1, 60)}<span>min · last read ${esc(n.synced_at || "not yet")}${n.error ? ` · <span style="color:var(--danger)">${esc(n.error)}</span>` : ""}</span></div></div>
+      <div class="hsetrow"><span>Check Notion every</span>${num("henot", s.notion_every_min || 1, 1, 60)}<span>min · last read ${esc(n.synced_at || "not yet")}${n.error ? ` · <span style="color:var(--danger)">${esc(n.error)}</span>` : ""}</span></div>
+      <div class="hsetrow"><span>Job boards</span><span>${n.views ? `${n.views} Notion views` : "not found yet"}</span><button class="btn" id="hefv">Find my job boards</button><span class="muted" style="font-size:12px" id="hefvmsg"></span></div></div>
     <div class="hset"><div class="hseth">🧠 What peeak. learned</div>
       ${tog("learn", "Learn from every revision", "after a round is fixed, a small worker turns the strategist's notes into lessons; every next build and fix reads them so the same mistake isn't made twice")}
       <div id="helearn" class="hlearn muted">Reading the lessons…</div></div>
     <div class="row" style="margin-top:6px"><span id="hemsg" class="muted" style="font-size:12px"></span></div>`;
   el.querySelectorAll("input").forEach(x => x.addEventListener("keydown", k => k.stopPropagation()));
+  $("#hefv").onclick = async () => {     // 2026-12-11: peeak.'s own Claude finds the boards' views (no "set up peeak" tab needed)
+    const b = $("#hefv"), m = $("#hefvmsg"); b.disabled = true; m.textContent = "Looking in your Notion (about a minute)…";
+    const r = await api("/api/notion/views", {}).catch(x => ({ ok: false, error: x.message }));
+    b.disabled = false;
+    m.textContent = r.ok ? `✓ Found ${r.views.length} views${r.missing && r.missing.length ? " · not found: " + r.missing.join(", ") : ""}: jobs come in at the next read` : (r.error || "Not found");
+    m.style.color = r.ok ? "var(--done)" : "var(--danger)";
+  };
   let t0;
   const save = async () => {
     const st = {};
@@ -346,7 +353,7 @@ $("#postbtn").onclick = async () => {
 // ---------- Batch export (user, 2026-11-23: "Batch export first"; bulk uploads before December) ----------
 // Pick the finished jobs (and their hooks), then export them in CapCut one job after another; peeak. names and files every
 // hook as <Notion name>_H1…, then opens your Frame.io project once. Uploaded per job (or all) marks the posted dates.
-const BX = { cands: [], pick: {}, timer: null, last: null };
+const BX = { cands: [], pick: {}, timer: null };
 const bxIsAI = c => /(^|[^A-Za-z])AI([^A-Za-z]|$)/.test(c.title || "");
 async function openBatch() {
   const sh = $("#batch"), box = sh.querySelector(".box");
@@ -401,7 +408,7 @@ function drawBatchPick() {
 async function pollBatch() {
   clearTimeout(BX.timer);
   let r; try { r = await api("/api/jobs"); } catch (e) { clearTimeout(BX.timer); BX.timer = setTimeout(pollBatch, 4000); return; }
-  BX.last = r.batch; drawBatch(r.batch);
+  drawBatch(r.batch);
   clearTimeout(BX.timer);
   if (r.batch && r.batch.state === "running") BX.timer = setTimeout(pollBatch, 2000);
 }
@@ -452,20 +459,6 @@ function showBatchReminder(marked) {   // peeak. never writes to Notion: one rem
 }
 $("#hbatchbtn").onclick = openBatch;
 pollBatch();
-// ---------- the morning summary (overnight builds, 2026-11-23): what the night did, until Got it ----------
-function drawNight(n) {
-  const el = $("#hnight"); if (!el) return;
-  if ($("#hctl")) { el.innerHTML = ""; return; }   // the morning summary lives in Control now (one control place, 2026-11-23)
-  const s = n && n.summary;
-  if (!s || !s.rows || !s.rows.length || n.seen === s.night) { el.innerHTML = ""; return; }
-  const icon = x => x.state === "built" || x.state === "fixed" ? "✓" : x.state === "running" ? "…" : x.state === "paused" ? "⏸" : "❗";
-  el.innerHTML = `<div class="hrow" style="margin:0"><b>☀️ While you slept: ${s.built} ready to view${s.needs_you ? `, ${s.needs_you} need${s.needs_you === 1 ? "s" : ""} you` : ""}${s.running ? `, ${s.running} still running` : ""}</b><span class="grow"></span><button class="btn" data-n="seen">Got it</button></div>
-    ${s.rows.map((x, i) => `<div class="nrow"><span style="width:16px;text-align:center">${icon(x)}</span><span class="grow"><b>${esc(x.code)}</b> ${x.kind === "revision" ? "revision" : "build"}: ${esc(x.state)}${x.why ? ` <small>· ${esc(x.why)}</small>` : ""}${x.decided ? ` <small>· ${x.decided} decided for you</small>` : ""}</span>
-      ${x.project && PROJECTS.some(p => p.name === x.project) ? `<button class="btn" data-nv="${i}">View</button>` : ""}</div>`).join("")}`;
-  el.querySelector('[data-n="seen"]').onclick = async () => { el.innerHTML = ""; await api("/api/engine/night/seen", {}).catch(() => {}); };
-  el.querySelectorAll("[data-nv]").forEach(b => b.onclick = () => { const p = s.rows[+b.dataset.nv].project; showHome(false); openProject(p); });
-}
-(function nightLoop() { api("/api/engine").then(e => drawNight(e.night)).catch(() => {}); setTimeout(nightLoop, 60000); })();
 function showStatusReminder(project, notionUrl) {   // peeak. never writes to Notion: the user sets Status (user, 2026-11-22)
   const el = document.createElement("div");
   el.className = "statusrem";
@@ -542,7 +535,10 @@ async function runWarnfix(keys) {
       pollJobs();
     });
 }
-function openProject(name) { if (!PROJECTS.some(p => p.name === name)) return; $("#proj").value = name; tl = null; selMk = selNote = null; selClip = null; loadProject(name); }
+async function openProject(name) {
+  if (!PROJECTS.some(p => p.name === name)) { try { PROJECTS = await api("/api/projects"); } catch (e) {} }   // made after the list was fetched
+  if (!PROJECTS.some(p => p.name === name)) return toast("Its previews aren't there yet", 3000);
+  $("#proj").value = name; tl = null; selMk = selNote = null; selClip = null; loadProject(name); }
 async function beforeAfter(n) {   // the moment of a fixed note, before and after, side by side
   if (!n) return;
   const code = codeOf(projName), me = verNum(projName);
@@ -550,7 +546,8 @@ async function beforeAfter(n) {   // the moment of a fixed note, before and afte
   if (n.fixed_in && PROJECTS.some(p => p.name === n.fixed_in)) { other = n.fixed_in; labels = { a: "before · " + verLabel(projName), b: "after · " + verLabel(other) }; }
   else if (P.prev && P.prev.timelines && P.prev.timelines[n.timeline]) { other = P.prev.name; labels = { a: "after · now", b: "before · " + shortTime(P.prev.timelines[n.timeline]) }; }
   else {
-    const newer = PROJECTS.filter(p => code && codeOf(p.name) === code && verNum(p.name) > me).sort((x, y) => verNum(x.name) - verNum(y.name))[0];
+    const mine = new Set(jkPick(PROJECTS.map(p => p.name), code, projName));   // this batch's versions only
+    const newer = PROJECTS.filter(p => code && mine.has(p.name) && verNum(p.name) > me).sort((x, y) => verNum(x.name) - verNum(y.name))[0];
     if (newer) { other = newer.name; labels = { a: "before · " + verLabel(projName), b: "after · " + verLabel(other) }; }
   }
   if (!other) return toast("No earlier render of this moment is kept yet. From the next fix on, the player keeps one to compare.", 5000);
@@ -627,14 +624,16 @@ function drawNotes() {   // the notes as comment cards: the frame, where it is, 
   document.querySelectorAll(".note").forEach(e => e.onclick = async ev => {
     const n = P.notes.find(x => x.id === e.dataset.id), a = ev.target.dataset.a;
     if (!n) return;
-    if (a === "status") { await api("/api/notes/update", { project: projName, id: n.id, status: n.status === "done" ? "open" : "done" }); return refresh(); }
+    if (a === "status") { try { await api("/api/notes/update", { project: projName, id: n.id, status: n.status === "done" ? "open" : "done" }); } catch (err) { return toast("Not changed: " + err.message, 4000); } return refresh(); }
     if (a === "ba") return beforeAfter(n);
     if (a === "edit") { editing = true; e.querySelector(".body").style.display = "none"; e.querySelector(".edit").style.display = "block"; const t = e.querySelector(".edit textarea"); t.focus(); t.setSelectionRange(t.value.length, t.value.length); return; }
     if (a === "ecancel") { editing = false; e.querySelector(".edit").style.display = "none"; e.querySelector(".body").style.display = ""; return; }
-    if (a === "esave") { const t = e.querySelector(".edit textarea").value.trim(); editing = false; if (t && t !== n.text) await api("/api/notes/update", { project: projName, id: n.id, text: t }); return refresh(); }
+    if (a === "esave") { const t = e.querySelector(".edit textarea").value.trim();   // a failed save keeps the edit open to try again
+      try { if (t && t !== n.text) await api("/api/notes/update", { project: projName, id: n.id, text: t }); } catch (err) { return toast("Not saved: " + err.message, 4000); }
+      editing = false; return refresh(); }
     if (a === "del") { e.querySelector(".delask").style.display = "inline"; return; }
     if (a === "dno") { e.querySelector(".delask").style.display = "none"; return; }
-    if (a === "dyes") { await api("/api/notes/update", { project: projName, id: n.id, delete: true }); return refresh(); }
+    if (a === "dyes") { try { await api("/api/notes/update", { project: projName, id: n.id, delete: true }); } catch (err) { e.querySelector(".delask").style.display = "none"; return toast("Not deleted: " + err.message, 4000); } return refresh(); }
     if (ev.target.closest(".edit") || ev.target.closest(".delask")) return;
     openNote(n);
   });
@@ -700,6 +699,7 @@ async function refresh() {
   const list = await api("/api/projects");
   const changed = list.map(p => p.name).join("|") !== PROJECTS.map(p => p.name).join("|");
   PROJECTS = list;
+  leaveNoProj();
   if (changed) { $("#proj").innerHTML = PROJECTS.map(p => `<option value="${esc(p.name)}"></option>`).join(""); $("#proj").value = projName; }
   [...$("#proj").options].forEach(o => { const p = list.find(x => x.name === o.value); if (p) o.textContent = p.name + (p.open ? ` (${p.open} open)` : ""); });
   if (changed || prevChanged) buildCmp();

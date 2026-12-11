@@ -2,6 +2,45 @@
 
 The version is in `VERSION`; the start screen and `/api/build` show it. Newest first. The 🍃 in peeak.'s bottom-left corner shows the short version (`changelog.json`: new, adjusted, fixed).
 
+## 1.0.28 (2026-12-11)
+
+- **peeak. works on a friend's PC without the author's folders** (user: "everytime my friends install peeak, it looks for those folder even though my friends dont have those"):
+  - **Job folders:** the first start makes `Desktop\MANLY WORKS\GDRIVE CLIPS` and `FINAL EDITS` and saves them (`peeak_paths.ensure_work`). Setup has a new **Job folders** row to move them (e.g. to D:); the tools (export, revision finder) follow it (`peeak_paths.exports_root`).
+  - **Job list:** peeak.'s own Claude finds your Notion job boards (read-only) after you sign in: in the auto setup, by itself on the first job read, or with **Setup ▸ Find my job boards**. No more "type set up peeak in a Claude tab". Only views Notion really answered are saved, and only under the name Notion gives them (`peeak_engine.find_views`, `pick_views`).
+  - **Mother tabs are optional:** jobs build in peeak. either way; Get started no longer counts them as missing.
+  - **AI jobs:** the AI run's instructions ship in the kit (`PEEAK\AI_JOBS.md`), instead of pointing at a folder only the author has.
+- Tests: `tests\test_friend_pc.py`.
+
+### Also in 1.0.28 (2026-12-05)
+
+- **Jobs finished in their own Claude tab stayed "Not started"** (CR-056, an AI ad from the AI ads mother tab): `peeak_record.decide()` only moved a Notion-"new" job on for a Start request or an engine build, and never looked at its "ready". Now a tab claim (`job_tab.py claim`) puts it under Working on, and a "ready" from the last 14 days (HANDOVER.json, a "Job ready" ping with `--job`, or `/api/ai/finished`) makes it Ready to review, with the ping's own preview project; all by batch and code. `peeak_ai.finished()` no longer answers "no such AI job" for a job peeak. never quoted: it makes the record from the job's folder in AI videos (`/api/ai/finished` takes an optional `title` for its batch). Tests: `tests\test_tab_finished.py`.
+- **The root of it: Claude tabs talked to the wrong peeak.** Every tool used the PEEAK folder it sits in, so a tab working in BETA-01 or OPTIMUM PRIDE sent its "Job started" ping, tab claim and requests to `Desktop\BETA-01\PEEAK` while the installed `Desktop\peeak\PEEAK` was the one running (CR-102's "Job started" waited unread there from 23:59). Now `peeak_where.py` answers "which peeak.?" for all of them: `PEEAK_HOME`, the open peeak. (`/api/build` "home"), the folder the last peeak. to start saved in settings ("home", written at every start), then the tool's own. `notify.py`, `tools\job_tab.py`, `tools\build_progress.py`, `tools\peeak_jobs_file.py` and OPTIMUM PRIDE's `tools\ai_notes_watch.py` use it; the server sets `PEEAK_HOME` for everything it runs.
+- **A tab's "Job started · <code>" ping now puts the job under Working on** (from the last 3 days), not only once it's done: the pot already read that ping, the tabs didn't. Tests: `tests\test_tab_started.py`.
+- **Previews can live on PHAT BOI** (user: "let peeak be able to acces the phat boi drive instead of copying everything into the laptop"): a `previews\<project>` folder that is a junction or symlink may now point outside `previews\` (`safe_project()` + `_is_link()` in review_server.py); any other path outside it is still refused, and `/media/` only serves files directly in that folder. CR-108's 5 hooks (about 540 MB) play from `D:\LAPTOP STORAGE\peeak previews`.
+
+## 1.0.27 (2026-12-04)
+
+- **Root-cause audit** (no band-aids):
+  - **Setup kept on the server:** the checklist, the step and what was typed survive a restart, an update and bringing peeak. forward; "not you?" really clears the editor; a single Notion match is asked about.
+  - **Jobs by their exact batch and code** everywhere (folders, previews, Frame.io comments, the home page): "CR-05" never matches "CR-050", and two batches with one code are never guessed between.
+  - **No more state wiped by a busy file:** one strict read-change-save with a lock between processes (`peeak_store.py`), for AI jobs, history, settings, Frame.io reads, notifications and `jobs.json`; a broken file is set aside and its backup used.
+  - **Runs stop with everything they started** (Windows job objects, `peeak_proc.py`), also when peeak. crashes; CapCut stays open. One download per file; the Frame.io page at most once per 10 minutes; ffmpeg steps have timeouts.
+  - **Test copies can't take over the real one:** `build_beta.py --scratch <name>` gives a copy its own install, data, app ID, port and title.
+- **Restart came back on its own** only when Python was found: inside peeak.exe, "Python" fell back to peeak.exe itself. Restart now starts peeak. directly and the new copy waits for the old one; no Python is "Python not found (looked in: ...)", never peeak.exe (which also brought peeak. to the front about once a minute). Every start logs the tools' Python; every tray click and the quit question's answer are logged.
+- **Empty player:** with no previews yet, the player no longer deletes its own Tools menu (every click showed an error).
+- **Mother-tab keep-alive** (`tools\mother_check.py`) checks the peeak. that is open, not only the copy next to it.
+- **Pre-job audit** (all routes probed, 4 code reviews, every finding checked before fixing):
+  - **AI runs that ended with peeak.** are settled (quote: free, again; video: failed, counted as spending up to its cap) instead of staying "generating"; an approve while its quote still runs waits; a launch that fails leaves the quote waiting.
+  - **More busy-file overwrites closed:** Ask peeak.'s chat, review decisions, Frame.io auto-fix, standing answers, lessons, job memory, the Notion sign-in, request retries and update.json; history keeps a .bak.
+  - **Notion:** a board that fails to read keeps its jobs (its rounds and posted marks are no longer deleted); key-mode rows get Frame Link, Ad Format and Uploaded Date; a busy file no longer counts as a Notion failure; one MCP session at a time.
+  - **Frame.io reader** frees its slot after reading a waiting round (it was held 20 min). Batch export no longer gets a false "close CapCut" ping.
+  - **Timeouts and leftovers:** shortlist, stock, media, downloads (one overall deadline), Telegram answers, ping-after-save, temp files.
+  - **App:** a server file that compiles but can't load leaves the running server alone; the fallback server uses the tools' Python; the tray's Restart can't run twice at once.
+  - **Page:** the empty-player state clears when previews arrive, player keys are off behind the menu, other batches' versions no longer show in Compare, failed clicks show why.
+  - **Dead code removed** (unused functions, constants and a 60-second poll that did nothing).
+  - **The uninstaller deleted the CapCut project writer** in `~/.claude/skills/manly-ad-standards` (the "Put the CapCut project writer" task's files): it is never uninstalled now (`uninsneveruninstall`). Reinstall by installing over, not uninstall-then-install: an uninstaller from an older version still has those files on its list.
+  - **Claude couldn't be found in a normal (non-test) run:** a missing test-profile variable raised an error (`/api/worker` answered 404 and runs couldn't find `claude.exe`).
+
 ## 1.0.26 (2026-12-04)
 
 - **One Notion view left the job list empty** (kyu's PC on 1.0.25: Notion refused Content Pipeline ▸ Editing at 100 rows a page, "more than 1000 distinct mention targets", so no jobs came in at all and the top bar showed Notion ✗). Now:

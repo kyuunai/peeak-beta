@@ -677,6 +677,15 @@ PLANS = {"caption-lock": plan_caption_lock, "caption-missing": plan_caption_miss
          "caption-punct": plan_caption_punct, "caption-overlap": plan_caption_overlap, "popup-edge": plan_popup_edge}
 
 
+def shown_path(path, start):
+    """`path` relative to `start` for messages, else in full: os.path.relpath raises when they're on different drives
+    (2026-12-05: --list crashed with the job on D: and the gate's cached run in PEEAK\\cache on C:)."""
+    try:
+        return os.path.relpath(path, start)
+    except ValueError:
+        return path
+
+
 # ---------------------------------------------------------------- planning a project
 class Ctx:
     def __init__(self, project, job=None, report=None, gate_out=None):
@@ -823,7 +832,7 @@ def main(argv):
     if lst:
         nfix = sum(p.ok for p in plans)
         print(f"warn_fix: {ctx.name!r}: {len(items)} gate findings with a place; {nfix} with a machine fix "
-              f"(gate report {os.path.relpath(ctx.report_path, ctx.job)}{', run just now' if ctx.fresh else ''}: {gate_line(ctx.report)})")
+              f"(gate report {shown_path(ctx.report_path, ctx.job)}{', run just now' if ctx.fresh else ''}: {gate_line(ctx.report)})")
         for p in plans:
             print(f"  {p.item['key']:<38} {'fix' if p.ok else ' - '}  {p.text}")
         return emit({"ok": True, "project": ctx.name, "report": ctx.report_path, "gate": gate_line(ctx.report),

@@ -18,12 +18,10 @@ Calls (review_server POST /api/stock/<call>):
     look     {page, code}            -> the small preview downloaded to <job>\_edit\stock\_look\ and 3 stills to look at
     download {page, code, file?}     -> the clip (best file, about 1080p) in <job>\_edit\stock\
 """
-import glob, json, os, re, subprocess, threading, time
+import glob, json, os, re, subprocess, threading, time, types
 from urllib.parse import quote, unquote, urlparse
 
-HOME = os.path.expanduser("~")
 import peeak_paths as _paths
-WORK = _paths.work_root()
 CLAIMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "engine", "claims")
 NOWIN = 0x08000000
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
@@ -60,14 +58,6 @@ def _ffbin(name):
 
 
 FFPROBE, FFMPEG = _ffbin("ffprobe"), _ffbin("ffmpeg")
-
-
-def site_of(url):
-    host = (urlparse(str(url or "")).hostname or "").lower()
-    for k, s in SITES.items():
-        if host == s["page_host"] or host in s["file_hosts"]:
-            return k
-    return None
 
 
 def _clip_id(page):
@@ -242,8 +232,11 @@ def _job_dir(code):
 
 
 def _probe(path):
-    p = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_type,width,height:format=duration",
-                        "-of", "json", path], capture_output=True, timeout=60, creationflags=NOWIN)
+    try:
+        p = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_type,width,height:format=duration",
+                            "-of", "json", path], capture_output=True, timeout=60, creationflags=NOWIN)
+    except (OSError, subprocess.SubprocessError):        # ffprobe hung on it (or isn't there): not a video peeak. can use
+        return None
     try:
         d = json.loads(p.stdout.decode("utf-8", "replace") or "{}")
     except ValueError:
@@ -264,7 +257,10 @@ def _fetch(url, target, timeout=900):
         return {"ok": False, "error": f"too big ({size // 1048576} MB); pick a smaller file"}
     os.makedirs(os.path.dirname(target), exist_ok=True)
     part = target + ".part"
-    p = _curl(["--fail", "--max-filesize", str(MAX_BYTES), "-o", part, url], timeout)
+    try:
+        p = _curl(["--fail", "--max-filesize", str(MAX_BYTES), "-o", part, url], timeout)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as e:     # _curl's "took over N s": the half file goes
+        p = types.SimpleNamespace(returncode=-1, stderr=str(e).encode("utf-8"))
     if p.returncode or not os.path.isfile(part):
         try:
             os.remove(part)
@@ -312,8 +308,11 @@ def look(page, code, reader=None):
     stills = []
     for i, frac in enumerate((0.1, 0.5, 0.9)):
         out = os.path.join(folder, f"{c['site']}_{c['id']}_{i + 1}.jpg")
-        subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", str(round(r["duration"] * frac, 2)), "-i", r["path"],
-                        "-frames:v", "1", "-vf", "scale=480:-2", out], capture_output=True, timeout=60, creationflags=NOWIN)
+        try:
+            subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", str(round(r["duration"] * frac, 2)), "-i", r["path"],
+                            "-frames:v", "1", "-vf", "scale=480:-2", out], capture_output=True, timeout=60, creationflags=NOWIN)
+        except (OSError, subprocess.SubprocessError):    # a still that hangs is left out
+            continue
         if os.path.isfile(out):
             stills.append(out)
     return {"ok": True, "site": c["site"], "id": c["id"], "page": c["page"], "name": c["name"], "duration": r["duration"],

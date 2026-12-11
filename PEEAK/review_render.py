@@ -134,8 +134,13 @@ def proxy(path, w, h):
         tail = ["-i", path, "-an", "-vf", f"scale={w}:{h}:flags=bicubic,format=yuvj420p", "-c:v", "mjpeg", "-q:v", "4", tmp]
         # roadmap 1.5 (2026-11-26): the GPU decodes (2.2x faster on a 626 MB take, the same 900 frames bit for bit);
         # software when the GPU route fails
-        if subprocess.run([FFMPEG, "-v", "error", "-y", "-hwaccel", "auto"] + tail, creationflags=NOWIN).returncode != 0:
-            subprocess.run([FFMPEG, "-v", "error", "-y"] + tail, check=True, creationflags=NOWIN)
+        # bounded (2026-12-04): a GPU decoder that hangs (a driver) is stopped and the software route takes over
+        try:
+            gpu = subprocess.run([FFMPEG, "-v", "error", "-y", "-hwaccel", "auto"] + tail, creationflags=NOWIN, timeout=FFMPEG_MAX_S).returncode
+        except subprocess.TimeoutExpired:
+            gpu = -1
+        if gpu != 0:
+            subprocess.run([FFMPEG, "-v", "error", "-y"] + tail, check=True, creationflags=NOWIN, timeout=FFMPEG_MAX_S)
         try:
             os.replace(tmp, out)
         except PermissionError:            # another render made it meanwhile and has it open
@@ -178,7 +183,11 @@ def ensure_audio(path):
         mark_used(out)
     else:
         tmp = f"{out}.{os.getpid()}.tmp.wav"
-        r = subprocess.run([FFMPEG, "-v", "error", "-y", "-i", path, "-vn", "-ac", "1", "-ar", str(SR), "-c:a", "pcm_s16le", tmp], creationflags=NOWIN)
+        try:
+            r = subprocess.run([FFMPEG, "-v", "error", "-y", "-i", path, "-vn", "-ac", "1", "-ar", str(SR), "-c:a", "pcm_s16le", tmp],
+                               creationflags=NOWIN, timeout=FFMPEG_MAX_S)
+        except subprocess.TimeoutExpired:
+            return False
         if r.returncode:
             return False
         try:
@@ -458,7 +467,6 @@ def render_text(mat, W, H):
 
 
 # ---------- frame fingerprints ----------
-M64 = np.uint64(0xFFFFFFFFFFFFFFFF)
 
 
 def h64(*parts):
@@ -749,8 +757,17 @@ class Timeline:
 SOFTWARE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-g", "15", "-pix_fmt", "yuv420p"]
 
 
+FFMPEG_MAX_S = 1800      # one ffmpeg step (a proxy, a sound track, a remux): stopped after this, not waited on for good
+
+
 def encoder_args():
-    test = subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=s=320x240:d=0.2", "-c:v", "h264_qsv", "-f", "null", "-"], creationflags=NOWIN)
+    """The Intel QSV encoder when it works, else software. The test is a 0.2 s clip: 60 s means a driver that hangs, and
+    the render goes on in software instead of waiting with it (2026-12-04)."""
+    try:
+        test = subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=s=320x240:d=0.2", "-c:v", "h264_qsv", "-f", "null", "-"],
+                              creationflags=NOWIN, timeout=60)
+    except subprocess.TimeoutExpired:
+        return SOFTWARE
     if test.returncode == 0:
         return ["-c:v", "h264_qsv", "-preset", "veryfast", "-b:v", "1600k", "-maxrate", "2500k", "-bufsize", "4000k", "-g", "15"]
     return SOFTWARE
@@ -1043,7 +1060,8 @@ def _render_one(job):
         write_wav(tl, wav)
         if mode == "remux":             # same picture, new sound: copy the video stream, mix the sound
             r = subprocess.run([FFMPEG, "-v", "error", "-y", "-i", base[0], "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "copy",
-                                "-c:a", "aac", "-b:a", "128k", "-ar", str(SR), "-shortest", "-movflags", "+faststart", tmp], creationflags=NOWIN)
+                                "-c:a", "aac", "-b:a", "128k", "-ar", str(SR), "-shortest", "-movflags", "+faststart", tmp],
+                               creationflags=NOWIN, timeout=FFMPEG_MAX_S)
             ok = r.returncode == 0
             gen, drawn_n = job["base_gen"].astype(np.uint8), 0
             print(f"  {name}: same picture as {job['base_label']}, new sound: video copied", flush=True)

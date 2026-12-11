@@ -27,6 +27,7 @@ OPTIMUM = os.path.join(os.path.expanduser("~"), "Desktop", "OPTIMUM PRIDE")
 # friends' bug report, 2026-12-01: without OPTIMUM PRIDE every AI run failed to start (WinError 267, "Couldn't start Claude")
 AI_HOME = OPTIMUM if os.path.isdir(OPTIMUM) else os.path.dirname(HERE)
 AI_VIDEOS = os.path.join(AI_HOME, "AI videos")
+AI_GUIDE = os.path.join(HERE, "AI_JOBS.md")      # the AI job order for a PC without OPTIMUM PRIDE (_here)
 _LOCK = globals().get("_LOCK") or threading.RLock()
 _RUN = globals().get("_RUN") or {}               # survives the in-place reload (_fresh): the AI jobs running now
 _RUN.setdefault("keys", set())
@@ -125,19 +126,8 @@ folder>", "needs_you": "<reason>" or null}}"""
 
 
 def _jload(p, d):
-    try:
-        with open(p, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return d
-
-
-def _jsave(p, obj):
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    tmp = f"{p}.{os.getpid()}.{os.urandom(4).hex()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, p)
+    import peeak_store
+    return peeak_store.read(p, d)
 
 
 def now():
@@ -149,11 +139,12 @@ def state():
 
 
 def _set(key, **kw):
-    with _LOCK:
-        st = state()
+    # read strictly and saved under the file's lock (2026-12-04): a read that failed for a moment came back as no jobs at
+    # all, and this save wrote that over every AI job, credits spent included (peeak_store.py)
+    import peeak_store
+    with _LOCK, peeak_store.edit(STATE, {"jobs": {}}) as st:
         j = st.setdefault("jobs", {}).setdefault(key, {})
         j.update(kw)
-        _jsave(STATE, st)
         return dict(j)
 
 
@@ -169,23 +160,48 @@ def view():
     return sorted(jobs, key=lambda j: j.get("updated") or "", reverse=True)
 
 
-def finished(key):
+def finished(key, title=None):
     """The job's own Claude tab finished it (CR-108, 2026-11-28: the user chose to finish it there): its FULL\\*_H<n>.mp4 videos
-    become the job's result, so peeak. shows it done. The tab calls POST /api/ai/finished after its export. Never while peeak.
-    runs the job itself."""
+    become the job's result, so peeak. shows it done. The tab calls POST /api/ai/finished {"key": "<code>", "title": "<Notion
+    name or batch_code>"} after its export. Never while peeak. runs the job itself. A job peeak. never quoted (sent from the AI
+    ads mother tab; 2026-12-05 CR-056 got "no such AI job") gets its record here, from its folder in AI videos."""
+    key = str(key or "").strip().upper()
+    if not re.match(r"^(CR|C)-\d{2,4}$", key):
+        return {"ok": False, "error": "give the job code as key, e.g. {\"key\": \"CR-056\"}"}
     with _LOCK:
         j = state().get("jobs", {}).get(key)
-        if not j:
-            return {"ok": False, "error": "no such AI job"}
-        if key in _running() or (j.get("state") in ("refs", "generating") and _alive(j)):
+        if j and (key in _running() or (j.get("state") in ("refs", "generating") and _alive(j))):
             return {"ok": False, "error": "peeak. is running this job itself: it finishes it"}
-        f = folder_of(key)
+        # the newest folder of the job's batch with FULL videos, before the one on record: a redo made in a later month's
+        # folder (CR-108 v2 in DEC WORKS, 2026-12-05) is the result, not the first version the record still points at
+        f, err = _find_folder(key, title or (j or {}).get("title"))
+        f = f or folder_of(key)
+        if not f and err:
+            return {"ok": False, "error": err}
         files = sorted(glob.glob(os.path.join(f, "FULL", "*_H*.mp4"))) if f else []
         if not files:
             return {"ok": False, "error": "no videos in its FULL folder yet (<Concept Name>_H1.mp4 ...)"}
-        _set(key, state="done", files=files, finished_in="tab", step="Done in its own Claude tab: the videos are in its FULL folder",
-             updated=now(), ended=now())
-        return {"ok": True, "files": files}
+        extra = {} if j else {"code": key, "title": title or os.path.basename(f), "started": now()}
+        _set(key, state="done", files=files, folder=f, finished_in="tab",
+             step="Done in its own Claude tab: the videos are in its FULL folder", updated=now(), ended=now(), **extra)
+        return {"ok": True, "files": files, "folder": f}
+
+
+def _find_folder(code, title=None):
+    """(<AI videos>\\<month>\\<batch>_<code> (or one level up) with FULL\\*_H<n>.mp4 in it, None) for a job peeak. never quoted;
+    the title's batch when it names one. Two batches of the code and no title to tell them apart: (None, why), never a guess."""
+    import peeak_key as K
+    rx = re.compile(rf"(?<![A-Za-z]){re.escape(code)}$", re.I)
+    hits = {}
+    for pat in ("*", os.path.join("*", "*")):
+        for d in glob.glob(os.path.join(AI_VIDEOS, pat)):
+            if os.path.isdir(d) and rx.search(os.path.basename(d)) and glob.glob(os.path.join(d, "FULL", "*_H*.mp4")):
+                hits.setdefault(os.path.basename(d), []).append(d)
+    names = K.pick(list(hits), code, title)
+    if not names:
+        two = len(hits) > 1 and not K.batch(title)
+        return None, (f"{code} is in more than one batch in AI videos: send its title too" if two else None)
+    return max((d for n in names for d in hits[n]), key=os.path.getmtime), None
 
 
 def _result(txt):
@@ -270,7 +286,10 @@ def _here(prompt):
     """The prompts name the author's folders; on a PC without OPTIMUM PRIDE they point at this kit and its AI videos folder."""
     if AI_HOME == OPTIMUM:
         return prompt
-    return prompt.replace("Desktop\\BETA-01\\", os.path.dirname(HERE) + "\\").replace("OPTIMUM PRIDE\\AI videos", AI_VIDEOS)
+    # the AI job order itself ships as PEEAK\AI_JOBS.md (2026-12-11: friends' runs were told to follow OPTIMUM PRIDE's
+    # CLAUDE.md, which only the author has)
+    return (prompt.replace("Desktop\\OPTIMUM PRIDE\\CLAUDE.md", AI_GUIDE)
+            .replace("Desktop\\BETA-01\\", os.path.dirname(HERE) + "\\").replace("OPTIMUM PRIDE\\AI videos", AI_VIDEOS))
 
 
 def _guard(settings):
@@ -295,16 +314,61 @@ def _guard(settings):
 PAID_TIMEOUT = {"refs": 4 * 3600, "generating": 8 * 3600}   # the worker timeouts approve() and go_on() give their runs
 
 
+def _pid_alive(pid):
+    """True while the process with this id runs (Windows; elsewhere False)."""
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, int(pid))              # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        k.GetExitCodeProcess(h, ctypes.byref(code))
+        k.CloseHandle(h)
+        return code.value == 259                                # STILL_ACTIVE
+    except Exception:
+        return False
+
+
 def _alive(j):
-    """Is this job's run still going? This process's current run is; so is a paid run a peeak. that closed left behind, until
-    its worker timeout: quitting doesn't stop the headless Claude run, which keeps spending (audit 2026-11-26)."""
+    """Is this job's run still going? This process's current run is. Since 2026-12-04 a run is in a job object that ends it
+    with the peeak. that started it (peeak_proc.py), so a run another peeak. started goes on only while that peeak. does
+    (run_pid). A run started before then (no run_pid) went on after its peeak. closed: until its worker timeout, as before."""
     if j.get("code") in _running():
         return True
     limit = PAID_TIMEOUT.get(j.get("state"))
     try:
-        return bool(limit) and time.time() - time.mktime(time.strptime(str(j.get("updated"))[:19], "%Y-%m-%d %H:%M:%S")) < limit
+        young = bool(limit) and time.time() - time.mktime(time.strptime(str(j.get("updated"))[:19], "%Y-%m-%d %H:%M:%S")) < limit
     except ValueError:
-        return False
+        young = False
+    pid = j.get("run_pid")
+    if pid:
+        return young and pid != os.getpid() and _pid_alive(pid)
+    return young
+
+
+def settle_dead():
+    """A run left behind by a peeak. that closed or crashed (it ended with that peeak., see _alive): the job fails now instead
+    of looking busy for hours and holding the AI slot, and a paid run counts everything it was allowed to spend (run_budget),
+    as a run that reported no amount does, so the whole-job cap still holds on a retry (2026-12-04 audit: the spend of a run
+    killed with peeak. was never counted). Every engine beat, before the claims are released."""
+    import peeak_store
+    out = []
+    with _LOCK, peeak_store.edit(STATE, {"jobs": {}}) as st:
+        for key, j in (st.get("jobs") or {}).items():
+            s = j.get("state")
+            if s not in ("quoting", "refs", "generating") or not j.get("run_pid") or _alive(j):
+                continue
+            if s == "quoting":
+                j.update(state="failed", step="Quote: stopped when peeak. closed (it's free): quote it again", updated=now(), ended=now())
+            else:
+                budget = _num(j.get("run_budget")) or 0
+                j.update(state="failed", spent=round((_num(j.get("spent")) or 0) + budget, 2), updated=now(), ended=now(),
+                         step=(f"{'References' if s == 'refs' else 'Video'}: stopped when peeak. closed. Counted as spending up to "
+                               f"{budget:g} credits, all it was allowed (check Revana's balance)")[:300])
+            j.pop("run_pid", None)
+            out.append(key)
+    return out
 
 
 def _launch(key, phase, fn, paid=False):
@@ -313,7 +377,11 @@ def _launch(key, phase, fn, paid=False):
             raise RuntimeError("this AI job is already running")
         _RUN["keys"].add(key)              # how many jobs at once is _guard's check, under the same lock
         if paid:                           # the job is peeak.'s while it spends: its own tab makes nothing meanwhile
-            _claim(key, phase)
+            try:
+                _claim(key, phase)
+            except Exception:              # nothing started: the slot isn't held until a restart
+                _RUN["keys"].discard(key)
+                raise
 
     def go():
         try:
@@ -340,9 +408,10 @@ def _release(code):
 
 
 def release_stale():
-    """A paid run's claim outlives a peeak. that closed during it (its headless run goes on until the worker timeout, see
-    _alive): released once the run can't be going any more. Every engine beat."""
+    """A paid run's claim outlives a peeak. that closed during it: released once the run can't be going any more (_alive),
+    after a run left behind is settled (settle_dead). Every engine beat."""
     import peeak_engine as E
+    settle_dead()
     for key, j in (state().get("jobs") or {}).items():
         p = os.path.join(E.CLAIMS, f"{key}.json")
         if os.path.isfile(p) and (_jload(p, {}) or {}).get("owner") == "ai" and not (j.get("state") in ("refs", "generating") and _alive(j)):
@@ -360,13 +429,20 @@ def _tab_holder(code):
     import peeak_jobs as J
     p = os.path.join(E.CLAIMS, f"{code}.json")
     c = _jload(p, {}) if os.path.isfile(p) else {}
-    if c.get("owner") == "tab" and time.time() - os.path.getmtime(p) < TAB_CLAIM_H * 3600:
+    try:                                   # the claim can go between the read and this (job_tab.py release)
+        held = c.get("owner") == "tab" and time.time() - os.path.getmtime(p) < TAB_CLAIM_H * 3600
+    except OSError:
+        held = False
+    if held:
         return c.get("by") or "its own Claude tab"
     cut = time.time() - 48 * 3600
     for r in J.requests(80):
         f = os.path.join(J.REQ_DIR, r.get("file") or "")
-        if (r.get("kind") == "start_ai_job" and (r.get("job") or {}).get("code") == code and r.get("tab_state") == "running"
-                and os.path.isfile(f) and os.path.getmtime(f) >= cut):
+        try:
+            fresh = os.path.getmtime(f) >= cut
+        except OSError:                    # taken or gone meanwhile
+            fresh = False
+        if r.get("kind") == "start_ai_job" and (r.get("job") or {}).get("code") == code and r.get("tab_state") == "running" and fresh:
             return f"its own Claude tab ({(r.get('tab') or {}).get('name') or code})"
     return None
 
@@ -380,6 +456,7 @@ def _tab_busy(code):
 def quote(job, settings, worker=None):
     """Step 1 (free): the plan and the credit quote. job = the job row {code, title, url}."""
     with _LOCK:                            # the checks, the state and the launch as one step (two clicks = one run)
+        settle_dead()                      # a dead run's spend is counted before anything changes its state
         return _quote(job, settings, worker)
 
 
@@ -395,7 +472,7 @@ def _quote(job, settings, worker):
     if cur.get("state") in ("quoting", "refs", "generating") and _alive(cur):
         return {"ok": False, "error": "it's already running"}
     _set(key, code=code, title=job.get("title"), url=job.get("url"), state="quoting", step="Reading the brief and pricing it (free)",
-         started=now(), updated=now(), quote=None, result=None)
+         started=now(), updated=now(), quote=None, result=None, run_pid=os.getpid())
     allowed, extra = quote_args(settings.get("ai_gen_prefix") or REVANA, settings.get("ai_mcp_prefix") or HIGGSFIELD)
 
     def run():
@@ -428,6 +505,7 @@ def _quote(job, settings, worker):
 def approve(key, cap, settings, worker=None):
     """Step 2: the user's yes, with a credit cap for the whole job: the references, then the check gate."""
     with _LOCK:
+        settle_dead()                      # a dead run's spend is counted before anything changes its state
         return _approve(key, cap, settings, worker)
 
 
@@ -447,11 +525,14 @@ def _approve(key, cap, settings, worker):
     busy = _tab_busy(j.get("code") or key)
     if busy:
         return {"ok": False, "error": busy}
+    if key in _running():                  # its quote run is still finishing (an auto-approve in that moment)
+        return {"ok": False, "error": "its quote is still finishing: approve it again in a moment"}
     prior = _num(j.get("spent")) or 0      # what earlier runs of this job spent: the cap is for the whole job, a retry included
     room = round(cap - prior, 2)
     if room <= 0:
         return {"ok": False, "error": f"{prior:g} credits are spent on this job already: the cap is for the whole job, so give more than that"}
-    _set(key, state="refs", cap=cap, approved=now(), step="Making the references (character sheets, set plates)", updated=now(), spent=prior)
+    _set(key, state="refs", cap=cap, approved=now(), step="Making the references (character sheets, set plates)", updated=now(), spent=prior,
+         run_pid=os.getpid(), run_budget=room)
 
     def run():
         W = worker or __import__("peeak_worker")
@@ -470,13 +551,18 @@ def _approve(key, cap, settings, worker):
         else:
             _set(key, state="failed", refs=out, spent=spent, step=f"References: {out.get('needs_you') or res.get('error') or 'stopped'}"[:300],
                  updated=now(), ended=now())
-    _launch(key, "refs", run, paid=True)
+    try:
+        _launch(key, "refs", run, paid=True)
+    except Exception as e:                 # nothing started: the quote waits again, nothing counted
+        _set(key, state="quoted", step=f"Didn't start: {e}"[:200], updated=now(), run_pid=None, run_budget=None)
+        return {"ok": False, "error": f"it didn't start: {e}"}
     return {"ok": True}
 
 
 def go_on(key, settings, worker=None):
     """Step 3: the references are approved: the whole video, within what's left of the cap."""
     with _LOCK:
+        settle_dead()                      # a dead run's spend is counted before anything changes its state
         return _go_on(key, settings, worker)
 
 
@@ -491,11 +577,14 @@ def _go_on(key, settings, worker):
     busy = _tab_busy(j.get("code") or key)
     if busy:
         return {"ok": False, "error": busy}
+    if key in _running():
+        return {"ok": False, "error": "this AI job is already running"}
     cap, spent = _num(j.get("cap")) or 0, _num(j.get("spent")) or 0
     left = round(cap - spent, 2)
     if left <= 0:
         return {"ok": False, "error": f"the cap ({cap:g}) is used up: raise it to go on"}
-    _set(key, state="generating", step="Generating every scene from the references", updated=now())
+    before = {k: j.get(k) for k in ("state", "step")}
+    _set(key, state="generating", step="Generating every scene from the references", updated=now(), run_pid=os.getpid(), run_budget=left)
 
     def run():
         W = worker or __import__("peeak_worker")
@@ -513,15 +602,26 @@ def _go_on(key, settings, worker):
         else:
             _set(key, state="failed", video=out, spent=total, step=f"Video: {out.get('needs_you') or res.get('error') or 'stopped'}"[:300],
                  updated=now(), ended=now())
-    _launch(key, "video", run, paid=True)
+    try:
+        _launch(key, "video", run, paid=True)
+    except Exception as e:                 # nothing started: back as it was, nothing counted
+        _set(key, state=before["state"], step=f"Didn't start: {e}"[:200], updated=now(), run_pid=None, run_budget=None)
+        return {"ok": False, "error": f"it didn't start: {e}"}
     return {"ok": True}
 
 
 def decline(key):
+    with _LOCK:
+        settle_dead()                      # a dead run's spend is counted before anything changes its state
+        return _decline(key)
+
+
+def _decline(key):
     j = state().get("jobs", {}).get(key)
     if not j:
         return {"ok": False, "error": "no such AI job"}
-    if j.get("state") in ("quoting", "refs", "generating") and key in _running():
+    # a run of another, still open peeak. (run_pid) is going; an older one a closed peeak. left behind can be declined, as before
+    if j.get("state") in ("quoting", "refs", "generating") and (key in _running() or (j.get("run_pid") and _alive(j))):
         return {"ok": False, "error": "it's running: it stops by itself at the next gate"}
     # a run a closed peeak. left behind can be declined (that's how a dead one is cleared); if it's still going, it isn't stopped
     _set(key, state="declined", step="Declined", updated=now())

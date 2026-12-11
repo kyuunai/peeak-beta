@@ -1,23 +1,286 @@
 {
  "about": "The 🍃 changelog in peeak. (bottom-left): each version's new things first, then adjustments, then fixes. Newest first. CHANGELOG.md has the long story.",
  "versions": [
-  {"version": "1.0.26", "date": "2026-12-04", "status": "beta", "headline": "One Notion view no longer empties the job list", "new": [], "adjusted": [], "fixed": ["Notion refused the Editing view at 100 rows a page (too many mentions), so no jobs came in: peeak. now asks for 25, then 10", "One refused Notion view no longer stops the others: its jobs stay as last read, and Notion ✗ names it", "Saving the Notion views during setup no longer fails when peeak. has the settings file open"]},
-  {"version": "1.0.25", "date": "2026-12-04", "status": "beta", "headline": "First-run setup stays on the page you're on", "new": [], "adjusted": [], "fixed": ["Clicking peeak.'s icon during first-run setup (for example after signing in to Claude in the browser) sent it back to the first page, so friends couldn't finish logging in"]},
-  {"version": "1.0.24", "date": "2026-12-04", "status": "beta", "headline": "The friends' bug reports, fixed: Notion, Claude runs, folders on any PC", "new": ["Manly Review link in Setup: Approve & post sends finished ads there before Frame.io", "Closing peeak. with Claude runs going asks first"], "adjusted": ["Each PC reads its own Notion job views, found once by \"set up peeak\"", "Job folders, the B-roll library and the AI folder come from this PC's settings, also in month folders", "A failing Notion read waits longer each time instead of starting Claude again and again", "AI jobs start one at a time; auto-approve skips quotes with open points", "Setup opens at once and names what's missing"], "fixed": ["Claude runs lost their prompt through the claude.cmd shim", "Two jobs with the same code in different batches got mixed up", "Finished jobs could be taken as new and built again", "Two mother tabs could take the same request", "A stuck Frame.io read held up the others", "Saves could leave temp files or clash when two writers met"]},
-  {"version": "1.0.23", "date": "2026-11-28", "status": "beta", "headline": "peeak. downloads from a public link: no GitHub account needed", "new": ["The kit's releases are public: anyone with the link can download peeak., and updates arrive with no GitHub sign-in"], "adjusted": ["The installer no longer includes the head editor's own Claude setup"], "fixed": ["Friends who weren't invited saw an empty GitHub page instead of the download"]},
-  {"version": "1.0.22", "date": "2026-11-28", "status": "beta", "headline": "An AI job is made once: by peeak. or by its own tab", "new": [], "adjusted": ["peeak. holds an AI job while it spends on it, and waits while the job's own Claude tab is making it", "The quote prices the Topaz upscale by the seconds"], "fixed": ["peeak. and a job's tab could both make the same AI job, spending the credits twice"]},
-  {"version": "1.0.21", "date": "2026-11-28", "status": "beta", "headline": "A fresh install opens on the home screen again", "new": [], "adjusted": ["Every installer is checked: it isn't made if any of its code doesn't run"], "fixed": ["A fresh install opened on an empty player and nothing worked", "peeak. finds its updates by itself again (on 1.0.20 or older, run this installer by hand once)", "The media library's Drive thumbnails in the installed copy"]},
-  {"version": "1.0.20", "date": "2026-11-28", "status": "beta", "headline": "The Frame.io tab gets new versions right", "new": [], "adjusted": ["After a new Frame.io version, older comments keep their notes: no second note and no second fix round for them"], "fixed": ["New comments on the current file land in the latest round (they showed as round 1)", "A new version's #1 isn't hidden by the choice you made for the old #1", "The same comments no longer show twice once Frame.io renames a file"]},
-  {"version": "1.0.19", "date": "2026-11-28", "status": "beta", "headline": "Your mother tabs start listening again by themselves", "new": ["The keep-alive (offered by “set up peeak”): checks your mother tabs every 10 minutes while Claude is open, and right when it opens, and restarts any that stopped"], "adjusted": ["A mother tab never runs two watchers at once"], "fixed": []},
-  {"version": "1.0.18", "date": "2026-11-28", "status": "beta", "headline": "Get started shows whether your mother tabs are listening", "new": ["Setup ▸ Get started: “Your Claude mother tabs”, with which tab isn't listening and what to type there"], "adjusted": [], "fixed": []},
-  {"version": "1.0.17", "date": "2026-11-28", "status": "beta", "headline": "peeak. keeps its own code as shipped, and only installs kyu's updates", "new": ["If any of peeak.'s code files is changed on your PC, peeak. puts it back the next time it starts"], "adjusted": ["Updates come only from releases kyu published"], "fixed": []},
-  {"version": "1.0.16", "date": "2026-11-28", "status": "beta", "headline": "peeak.'s code stays as shipped, and a Start here guide comes with the kit", "new": ["START HERE.md in your kit folder: how to set up and use peeak., step by step"], "adjusted": ["Claude in your kit won't change peeak.'s code: changes come only in kyu's updates"], "fixed": []},
-  {"version": "1.0.15", "date": "2026-11-28", "status": "beta", "headline": "A stopped AI video can go on again, and every voice to make is listed", "new": ["Go on again on a stopped AI video (Control): within what's left of its cap, keeping every clip already made"], "adjusted": [], "fixed": ["An AI quote listed only the first 12 voices to make, so the video stopped again for the rest"]},
-  {"version": "1.0.14", "date": "2026-11-28", "status": "beta", "headline": "AI quotes can approve themselves: peeak. tells you the amount", "new": ["Setup ▸ AI jobs ▸ Approve AI quotes by themselves: each new quote is approved at its own cap with no click, and peeak. pings you how many credits it costs"], "adjusted": ["Quotes from before you switch it on stay for you, and the references check still waits for you"], "fixed": []},
-  {"version": "1.0.13", "date": "2026-11-28", "status": "beta", "headline": "Choose how many AI jobs run at once, and the cooking corner's times no longer cover the pots", "new": ["Setup ▸ AI jobs: run up to 1–10 AI jobs at once (default 1), like the clip jobs"], "adjusted": [], "fixed": ["The time left on each pot in the jobs-cooking corner no longer sits on the pot or the hammer"]},
-  {"version": "1.0.12", "date": "2026-11-27", "status": "beta", "headline": "Each job's Claude tab sits inside the mother tab that opened it", "new": [], "adjusted": ["A job's own tab stays under its mother tab in Claude's sidebar (Clip jobs ▸ CR-051): no WORK group, so it never asks to detach", "“be the peeak. mother tab” makes sure the mother tab is a top-level tab"], "fixed": ["The first job tab had to ask to detach before it could move into WORK"]},
-  {"version": "1.0.11", "date": "2026-11-27", "status": "beta", "headline": "Every job in its own Claude tab, from the mother tabs you name in Setup", "new": ["Setup ▸ Claude for clip jobs and Claude for AI ads: type the name of any tab you have in Claude; peeak. checks that Claude has it and that it's listening", "Type “be the peeak. mother tab” in that tab: every job of that type then opens in its own tab from there (a card you click once, filed under WORK)", "Jobs the engine builds, and AI ads it prices, get their own tab too, for anything by hand"], "adjusted": ["No BETA-01 or OPTIMUM PRIDE tab needed: each request goes only to the tab you named for its type", "The old built-in tab names become “Clip jobs” and “AI ads”; a name you type stays as typed"], "fixed": ["A second AI Start while the first one's card waited no longer says “already on its way” for the wrong job"]},
-  {"version": "1.0.10", "date": "2026-11-27", "status": "beta", "headline": "AI clips on Revana, and the Lead Editor's 10 checked on every video",
+  {
+   "version": "1.0.28",
+   "date": "2026-12-11",
+   "status": "beta",
+   "headline": "Works on a friend's PC: your own job folders and job boards, found for you",
+   "new": [
+    "Setup ▸ Job folders: pick where your job and export folders live",
+    "peeak. finds your Notion job boards by itself after you sign in (or Setup ▸ Find my job boards)"
+   ],
+   "adjusted": [
+    "The first start makes your job folders on the Desktop",
+    "Mother tabs are optional: jobs build in peeak. either way",
+    "AI jobs carry their own instructions in the kit",
+    "Jobs a Claude tab finished leave Not started"
+   ],
+   "fixed": [
+    "On a new PC peeak. looked for folders that only exist on the author's laptop",
+    "The job list stayed empty until set up peeak was typed in a Claude tab",
+    "Claude tabs could talk to the wrong peeak. copy"
+   ]
+  },
+  {
+   "version": "1.0.27",
+   "date": "2026-12-04",
+   "status": "beta",
+   "headline": "Restart comes back, setup remembers where you were, and jobs never mix",
+   "new": [],
+   "adjusted": [
+    "Setup keeps your place and what you typed, through a restart or an update",
+    "Every job is matched by its exact batch and code",
+    "Everything a Claude run starts stops with it, and when peeak. closes",
+    "Your mother tabs' keep-alive watches the peeak. that's open"
+   ],
+   "fixed": [
+    "Restart closed peeak. and didn't open it again",
+    "peeak. came to the front about once a minute when it couldn't find Python",
+    "A busy file could be read as empty and saved over AI jobs, history or settings",
+    "The Frame.io page opened again after every export",
+    "With no previews yet, every click showed an error and the Tools menu was gone",
+    "A test copy could take over the real peeak.'s install and data",
+    "An AI run that stopped when peeak. closed stayed \"generating\" forever; now it is settled and its possible spend counted",
+    "Pre-job audit: busy files no longer wipe chats, decisions, standing answers, lessons, memory or the Notion sign-in; a failing Notion board keeps its jobs; the Frame.io reader frees its slot; the update download keeps Auto-update off",
+    "The page: \"No previews yet\" goes away once there are previews, keys no longer play the video behind the menu, and failed clicks say why",
+    "Uninstalling peeak. deleted the CapCut project writer in your .claude folder; it now leaves it alone"
+   ]
+  },
+  {
+   "version": "1.0.26",
+   "date": "2026-12-04",
+   "status": "beta",
+   "headline": "One Notion view no longer empties the job list",
+   "new": [],
+   "adjusted": [],
+   "fixed": [
+    "Notion refused the Editing view at 100 rows a page (too many mentions), so no jobs came in: peeak. now asks for 25, then 10",
+    "One refused Notion view no longer stops the others: its jobs stay as last read, and Notion ✗ names it",
+    "Saving the Notion views during setup no longer fails when peeak. has the settings file open"
+   ]
+  },
+  {
+   "version": "1.0.25",
+   "date": "2026-12-04",
+   "status": "beta",
+   "headline": "First-run setup stays on the page you're on",
+   "new": [],
+   "adjusted": [],
+   "fixed": [
+    "Clicking peeak.'s icon during first-run setup (for example after signing in to Claude in the browser) sent it back to the first page, so friends couldn't finish logging in"
+   ]
+  },
+  {
+   "version": "1.0.24",
+   "date": "2026-12-04",
+   "status": "beta",
+   "headline": "The friends' bug reports, fixed: Notion, Claude runs, folders on any PC",
+   "new": [
+    "Manly Review link in Setup: Approve & post sends finished ads there before Frame.io",
+    "Closing peeak. with Claude runs going asks first"
+   ],
+   "adjusted": [
+    "Each PC reads its own Notion job views, found once by \"set up peeak\"",
+    "Job folders, the B-roll library and the AI folder come from this PC's settings, also in month folders",
+    "A failing Notion read waits longer each time instead of starting Claude again and again",
+    "AI jobs start one at a time; auto-approve skips quotes with open points",
+    "Setup opens at once and names what's missing"
+   ],
+   "fixed": [
+    "Claude runs lost their prompt through the claude.cmd shim",
+    "Two jobs with the same code in different batches got mixed up",
+    "Finished jobs could be taken as new and built again",
+    "Two mother tabs could take the same request",
+    "A stuck Frame.io read held up the others",
+    "Saves could leave temp files or clash when two writers met"
+   ]
+  },
+  {
+   "version": "1.0.23",
+   "date": "2026-11-28",
+   "status": "beta",
+   "headline": "peeak. downloads from a public link: no GitHub account needed",
+   "new": [
+    "The kit's releases are public: anyone with the link can download peeak., and updates arrive with no GitHub sign-in"
+   ],
+   "adjusted": [
+    "The installer no longer includes the head editor's own Claude setup"
+   ],
+   "fixed": [
+    "Friends who weren't invited saw an empty GitHub page instead of the download"
+   ]
+  },
+  {
+   "version": "1.0.22",
+   "date": "2026-11-28",
+   "status": "beta",
+   "headline": "An AI job is made once: by peeak. or by its own tab",
+   "new": [],
+   "adjusted": [
+    "peeak. holds an AI job while it spends on it, and waits while the job's own Claude tab is making it",
+    "The quote prices the Topaz upscale by the seconds"
+   ],
+   "fixed": [
+    "peeak. and a job's tab could both make the same AI job, spending the credits twice"
+   ]
+  },
+  {
+   "version": "1.0.21",
+   "date": "2026-11-28",
+   "status": "beta",
+   "headline": "A fresh install opens on the home screen again",
+   "new": [],
+   "adjusted": [
+    "Every installer is checked: it isn't made if any of its code doesn't run"
+   ],
+   "fixed": [
+    "A fresh install opened on an empty player and nothing worked",
+    "peeak. finds its updates by itself again (on 1.0.20 or older, run this installer by hand once)",
+    "The media library's Drive thumbnails in the installed copy"
+   ]
+  },
+  {
+   "version": "1.0.20",
+   "date": "2026-11-28",
+   "status": "beta",
+   "headline": "The Frame.io tab gets new versions right",
+   "new": [],
+   "adjusted": [
+    "After a new Frame.io version, older comments keep their notes: no second note and no second fix round for them"
+   ],
+   "fixed": [
+    "New comments on the current file land in the latest round (they showed as round 1)",
+    "A new version's #1 isn't hidden by the choice you made for the old #1",
+    "The same comments no longer show twice once Frame.io renames a file"
+   ]
+  },
+  {
+   "version": "1.0.19",
+   "date": "2026-11-28",
+   "status": "beta",
+   "headline": "Your mother tabs start listening again by themselves",
+   "new": [
+    "The keep-alive (offered by “set up peeak”): checks your mother tabs every 10 minutes while Claude is open, and right when it opens, and restarts any that stopped"
+   ],
+   "adjusted": [
+    "A mother tab never runs two watchers at once"
+   ],
+   "fixed": []
+  },
+  {
+   "version": "1.0.18",
+   "date": "2026-11-28",
+   "status": "beta",
+   "headline": "Get started shows whether your mother tabs are listening",
+   "new": [
+    "Setup ▸ Get started: “Your Claude mother tabs”, with which tab isn't listening and what to type there"
+   ],
+   "adjusted": [],
+   "fixed": []
+  },
+  {
+   "version": "1.0.17",
+   "date": "2026-11-28",
+   "status": "beta",
+   "headline": "peeak. keeps its own code as shipped, and only installs kyu's updates",
+   "new": [
+    "If any of peeak.'s code files is changed on your PC, peeak. puts it back the next time it starts"
+   ],
+   "adjusted": [
+    "Updates come only from releases kyu published"
+   ],
+   "fixed": []
+  },
+  {
+   "version": "1.0.16",
+   "date": "2026-11-28",
+   "status": "beta",
+   "headline": "peeak.'s code stays as shipped, and a Start here guide comes with the kit",
+   "new": [
+    "START HERE.md in your kit folder: how to set up and use peeak., step by step"
+   ],
+   "adjusted": [
+    "Claude in your kit won't change peeak.'s code: changes come only in kyu's updates"
+   ],
+   "fixed": []
+  },
+  {
+   "version": "1.0.15",
+   "date": "2026-11-28",
+   "status": "beta",
+   "headline": "A stopped AI video can go on again, and every voice to make is listed",
+   "new": [
+    "Go on again on a stopped AI video (Control): within what's left of its cap, keeping every clip already made"
+   ],
+   "adjusted": [],
+   "fixed": [
+    "An AI quote listed only the first 12 voices to make, so the video stopped again for the rest"
+   ]
+  },
+  {
+   "version": "1.0.14",
+   "date": "2026-11-28",
+   "status": "beta",
+   "headline": "AI quotes can approve themselves: peeak. tells you the amount",
+   "new": [
+    "Setup ▸ AI jobs ▸ Approve AI quotes by themselves: each new quote is approved at its own cap with no click, and peeak. pings you how many credits it costs"
+   ],
+   "adjusted": [
+    "Quotes from before you switch it on stay for you, and the references check still waits for you"
+   ],
+   "fixed": []
+  },
+  {
+   "version": "1.0.13",
+   "date": "2026-11-28",
+   "status": "beta",
+   "headline": "Choose how many AI jobs run at once, and the cooking corner's times no longer cover the pots",
+   "new": [
+    "Setup ▸ AI jobs: run up to 1–10 AI jobs at once (default 1), like the clip jobs"
+   ],
+   "adjusted": [],
+   "fixed": [
+    "The time left on each pot in the jobs-cooking corner no longer sits on the pot or the hammer"
+   ]
+  },
+  {
+   "version": "1.0.12",
+   "date": "2026-11-27",
+   "status": "beta",
+   "headline": "Each job's Claude tab sits inside the mother tab that opened it",
+   "new": [],
+   "adjusted": [
+    "A job's own tab stays under its mother tab in Claude's sidebar (Clip jobs ▸ CR-051): no WORK group, so it never asks to detach",
+    "“be the peeak. mother tab” makes sure the mother tab is a top-level tab"
+   ],
+   "fixed": [
+    "The first job tab had to ask to detach before it could move into WORK"
+   ]
+  },
+  {
+   "version": "1.0.11",
+   "date": "2026-11-27",
+   "status": "beta",
+   "headline": "Every job in its own Claude tab, from the mother tabs you name in Setup",
+   "new": [
+    "Setup ▸ Claude for clip jobs and Claude for AI ads: type the name of any tab you have in Claude; peeak. checks that Claude has it and that it's listening",
+    "Type “be the peeak. mother tab” in that tab: every job of that type then opens in its own tab from there (a card you click once, filed under WORK)",
+    "Jobs the engine builds, and AI ads it prices, get their own tab too, for anything by hand"
+   ],
+   "adjusted": [
+    "No BETA-01 or OPTIMUM PRIDE tab needed: each request goes only to the tab you named for its type",
+    "The old built-in tab names become “Clip jobs” and “AI ads”; a name you type stays as typed"
+   ],
+   "fixed": [
+    "A second AI Start while the first one's card waited no longer says “already on its way” for the wrong job"
+   ]
+  },
+  {
+   "version": "1.0.10",
+   "date": "2026-11-27",
+   "status": "beta",
+   "headline": "AI clips on Revana, and the Lead Editor's 10 checked on every video",
    "new": [
     "AI jobs run on Revana: a free quote first, then the references and the video, within your cap",
     "The gate checks the Lead Editor's 10 before In Review: B-roll 2 s max, one caption spot, hook text from the first frame, AU spelling, no product before Manly is said, no stickers, iOS emoji only, never ending on black",
@@ -32,8 +295,13 @@
    "fixed": [
     "The gate found no Notion name on Batch jobs, so AU spelling and export names went unchecked",
     "A still B-roll no longer counts as B-roll with its sound on"
-   ]},
-  {"version": "1.0.9", "date": "2026-11-27", "status": "beta", "headline": "The new laptop: honest pings, readable screens, everything in one installer",
+   ]
+  },
+  {
+   "version": "1.0.9",
+   "date": "2026-11-27",
+   "status": "beta",
+   "headline": "The new laptop: honest pings, readable screens, everything in one installer",
    "new": [
     "History tab in the player: every note on the job, every version, earliest first",
     "New renders reload by themselves, on the same frame",
@@ -51,8 +319,13 @@
     "Auto-send works again",
     "Frame.io reader windows no longer pop up, and a restart mid-read keeps peeak. running",
     "At half screen nothing covers the notes panel"
-   ]},
-  {"version": "1.0.8", "date": "2026-11-22", "status": "released in 1.0.9", "headline": "The engine: peeak. runs on its own, no Claude tab needed",
+   ]
+  },
+  {
+   "version": "1.0.8",
+   "date": "2026-11-22",
+   "status": "released in 1.0.9",
+   "headline": "The engine: peeak. runs on its own, no Claude tab needed",
    "new": [
     "Jobs sync from Notion by themselves every 10 minutes, through peeak.'s own background Claude (read-only, view mode, no quota)",
     "peeak. reads Frame.io comments itself, in its own small window, with no sign-in",
@@ -164,40 +437,104 @@
     "Strategist notes are found by batch and code, so two jobs with the same code in different batches no longer mix up their strategists",
     "The team lanes read each step's own label, so older jobs show the right review number",
     "Pics.io clips named without a file extension (\"Dog Smells Manly\") are saved as .mov, so CapCut takes them as they are"
-   ]},
-  {"version": "1.0.7", "date": "2026-11-21", "status": "your copy", "headline": "Preview zooms match CapCut",
+   ]
+  },
+  {
+   "version": "1.0.7",
+   "date": "2026-11-21",
+   "status": "your copy",
+   "headline": "Preview zooms match CapCut",
    "new": [],
-   "adjusted": ["All previews were re-rendered with the new zoom timing"],
-   "fixed": ["Zoom keyframes are timed the way CapCut does (from the take's own clock), so the preview no longer shows step zooms CapCut never makes"]},
-  {"version": "1.0.6", "date": "2026-11-21", "status": "friends' copy", "headline": "peeak. updates itself",
+   "adjusted": [
+    "All previews were re-rendered with the new zoom timing"
+   ],
+   "fixed": [
+    "Zoom keyframes are timed the way CapCut does (from the take's own clock), so the preview no longer shows step zooms CapCut never makes"
+   ]
+  },
+  {
+   "version": "1.0.6",
+   "date": "2026-11-21",
+   "status": "friends' copy",
+   "headline": "peeak. updates itself",
    "new": [
     "Checks GitHub for a newer beta and pings once when there is one",
     "Auto-update: downloads, checks and installs the new version at the next start (or Restart and update now)",
     "🎨 Customization ▸ Updates: version, What's new, Check now, the auto-update switch"
    ],
-   "adjusted": ["The installer closes and reopens peeak. on an update, and installs GitHub CLI with the other programs"],
-   "fixed": []},
-  {"version": "1.0.5", "date": "2026-11-21", "status": "", "headline": "Export fixes",
+   "adjusted": [
+    "The installer closes and reopens peeak. on an update, and installs GitHub CLI with the other programs"
+   ],
+   "fixed": []
+  },
+  {
+   "version": "1.0.5",
+   "date": "2026-11-21",
+   "status": "",
+   "headline": "Export fixes",
    "new": [
     "Every export is checked against peeak.'s preview, side by side where they differ",
     "Stop waiting button while peeak. waits for your CapCut export",
     "The installer can set up Claude Code"
    ],
-   "adjusted": ["A warning when CapCut opened the project before Claude's latest changes"],
-   "fixed": ["Waiting that ends without an export says \"Export stopped\", not a red error"]},
-  {"version": "1.0.4", "date": "2026-11-21", "status": "", "headline": "The first beta for friends",
-   "new": ["The installer with the whole editing kit (brain, tools, agents, peeak.)", "Optional: get the programs the tools need"],
-   "adjusted": ["peeak.exe finds its own folder wherever it's installed"],
-   "fixed": ["The pot's count when the quality checker sends a round back (no more \"round 4 of up to 3\")"]},
-  {"version": "1.0.3", "date": "2026-11-21", "status": "", "headline": "The cooking pot",
-   "new": ["The cooking pot: exact progress of what Claude is working on", "Several jobs at once: one stove or a card per job", "🎨 Customization: palettes, Calm style, pot options"],
+   "adjusted": [
+    "A warning when CapCut opened the project before Claude's latest changes"
+   ],
+   "fixed": [
+    "Waiting that ends without an export says \"Export stopped\", not a red error"
+   ]
+  },
+  {
+   "version": "1.0.4",
+   "date": "2026-11-21",
+   "status": "",
+   "headline": "The first beta for friends",
+   "new": [
+    "The installer with the whole editing kit (brain, tools, agents, peeak.)",
+    "Optional: get the programs the tools need"
+   ],
+   "adjusted": [
+    "peeak.exe finds its own folder wherever it's installed"
+   ],
+   "fixed": [
+    "The pot's count when the quality checker sends a round back (no more \"round 4 of up to 3\")"
+   ]
+  },
+  {
+   "version": "1.0.3",
+   "date": "2026-11-21",
+   "status": "",
+   "headline": "The cooking pot",
+   "new": [
+    "The cooking pot: exact progress of what Claude is working on",
+    "Several jobs at once: one stove or a card per job",
+    "🎨 Customization: palettes, Calm style, pot options"
+   ],
    "adjusted": [],
-   "fixed": []},
-  {"version": "1.0.2", "date": "2026-11-21", "status": "", "headline": "Strategists and notifications",
-   "new": ["Strategist tab: each strategist's usual asks and a pre-upload checklist", "🎯 Strategists on the start screen", "Notifications: one feed, pings for what matters, 🔔 and News"],
-   "adjusted": ["Export is assisted: you export in CapCut, peeak. finds, checks and files it"],
-   "fixed": ["Previews say why a render couldn't reuse frames"]},
-  {"version": "1.0.1", "date": "2026-11-20", "status": "", "headline": "peeak. becomes a desktop app",
+   "fixed": []
+  },
+  {
+   "version": "1.0.2",
+   "date": "2026-11-21",
+   "status": "",
+   "headline": "Strategists and notifications",
+   "new": [
+    "Strategist tab: each strategist's usual asks and a pre-upload checklist",
+    "🎯 Strategists on the start screen",
+    "Notifications: one feed, pings for what matters, 🔔 and News"
+   ],
+   "adjusted": [
+    "Export is assisted: you export in CapCut, peeak. finds, checks and files it"
+   ],
+   "fixed": [
+    "Previews say why a render couldn't reuse frames"
+   ]
+  },
+  {
+   "version": "1.0.1",
+   "date": "2026-11-20",
+   "status": "",
+   "headline": "peeak. becomes a desktop app",
    "new": [
     "Its own window, tray icon and palettes",
     "Start screen: login, job tabs, Start job, Setup",
@@ -207,6 +544,9 @@
     "The ping when something is done"
    ],
    "adjusted": [],
-   "fixed": ["The export tool's crash on its first look at CapCut"]}
+   "fixed": [
+    "The export tool's crash on its first look at CapCut"
+   ]
+  }
  ]
 }

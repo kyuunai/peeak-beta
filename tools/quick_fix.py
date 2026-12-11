@@ -134,11 +134,18 @@ class Stop(Exception):
 
 # ---------------------------------------------------------------- the project's files
 def capcut_open():
-    try:
-        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq CapCut.exe", "/NH"], capture_output=True, text=True, timeout=30).stdout
-        return "capcut.exe" in out.lower()
-    except Exception:
-        return False
+    """Is CapCut running? Asked twice; when Windows still can't tell (tasklist failed or timed out) it counts as open, as in
+    peeak. since 2026-12-01: a write while CapCut has the project open can be overwritten or corrupt it (2026-12-05: an
+    error used to mean "closed")."""
+    err = None
+    for _ in range(2):
+        try:
+            out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq CapCut.exe", "/NH"], capture_output=True, text=True, timeout=30).stdout
+            return "capcut.exe" in out.lower()
+        except Exception as e:
+            err = e
+    print(f"(could not tell whether CapCut is running: {type(err).__name__}: {err}; counted as open, to be safe)", file=sys.stderr)
+    return True
 
 
 def loaded_files(folder):
@@ -180,15 +187,34 @@ class Project:
         pj = json.load(open(os.path.join(folder, "Timelines", "project.json"), encoding="utf-8"))
         self.main = pj.get("main_timeline_id")
         self.tl = {}                                       # name -> (id, [files], doc, raw, fmt)
+        self.read_bytes = {}                               # every file a write may replace, as read (unchanged() checks them)
         for t in pj["timelines"]:
             if t.get("is_marked_delete"):
                 continue
             files = loaded_files(os.path.join(folder, "Timelines", t["id"]))
             if not files:
                 continue
-            raw = open(files[0], encoding="utf-8").read()
+            for f in files:
+                self.read_bytes[f] = open(f, "rb").read()
+            raw = self.read_bytes[files[0]].decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")  # as text-mode read gave it
             d = json.loads(raw)
             self.tl[t["name"]] = {"id": t["id"], "files": files, "doc": d, "orig": copy.deepcopy(d), "fmt": json_format(raw, d)}
+        for fn in ("draft_content.json", "draft_info.json", "template-2.tmp"):
+            f = os.path.join(folder, fn)
+            if os.path.isfile(f):
+                self.read_bytes[f] = open(f, "rb").read()
+
+    def changed_since_read(self):
+        """2026-12-05: the files that differ on disk from what this run read (CapCut or another tool saved in between)."""
+        out = []
+        for f, b in self.read_bytes.items():
+            try:
+                now = open(f, "rb").read()
+            except OSError:
+                now = None
+            if now != b:
+                out.append(f)
+        return out
 
     def names(self, spec):
         spec = spec.strip()
@@ -1610,6 +1636,13 @@ def write_version(P, dst_name, out_dir, in_place, job):
             raise Stop("CapCut is open: close it (save first) so the project files can be written")
         if os.path.exists(os.path.join(src, ".locked")):
             raise Stop(f"{P.name} is marked open in CapCut (.locked): close it in CapCut first")
+    # 2026-12-05: the fixes were made on the files as read. If CapCut was closed (and saved) or another tool wrote the
+    # project since, writing now would throw that save away, and the read-back would still pass. Checked after the
+    # CapCut check, right before the first write.
+    moved = P.changed_since_read()
+    if moved:
+        raise Stop(f"{P.name} changed on disk since this run read it ({', '.join(os.path.basename(f) for f in moved[:3])}"
+                   f"{'…' if len(moved) > 3 else ''}): CapCut or another tool saved it. Nothing was written; run the fix again")
     rp = os.path.join(DRAFTS, "root_meta_info.json")
     register = not in_place and not out_dir
     if register:                       # every check before anything is written
@@ -1739,6 +1772,13 @@ def restore(saved):
 def apply(src, write, in_place, o):
     to, job, out_dir, scale, png, fits = o["to"], o["job"], o["out_dir"], o["scale"], o["png"], o["fits"]
     texts, reps, sets, looks, moves, trims = o["texts"], o["reps"], o["sets"], o["looks"], o["moves"], o["trims"]
+    if write and not out_dir:          # 2026-12-05: before reading, not only before writing: CapCut saves when it closes
+        if capcut_open():
+            print("STOP: CapCut is open: close it (save first), then run the fix again")
+            return 1
+        if os.path.exists(os.path.join(src, ".locked")):
+            print(f"STOP: {os.path.basename(src.rstrip(chr(92) + '/'))} is marked open in CapCut (.locked): close it in CapCut first")
+            return 1
     P = Project(src)
     dst_name = P.name if in_place else (to or next_name(P.name))
     log, scope = [], []

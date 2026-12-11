@@ -52,11 +52,10 @@ _RT = globals().get("_RT", {"last_sync": 0, "sync_error": None, "synced_at": Non
 
 
 def jload(p, default=None):
-    try:
-        with open(p, encoding="utf-8-sig") as f:
-            return json.load(f)
-    except Exception:
-        return default
+    """For showing things: a busy file is read again for ~2 s, a missing or broken one gives default. A read-change-save
+    uses peeak_store.edit / load_strict instead, never this (2026-12-04: a failed read saved as empty)."""
+    import peeak_store
+    return peeak_store.read(p, default)
 
 
 def jsave(p, obj):
@@ -121,10 +120,11 @@ def _brain(key, default):
         return default
 
 
-def settings():
+def settings(saved=None):
+    """The engine's settings: DEFAULTS, the brain's, then engine.json (or saved: the file as set_settings read it)."""
     s = dict(DEFAULTS)
     s["revision_wait_min"] = _brain("engine.revision_quiet_min", DEFAULTS["revision_wait_min"])   # the brain's value unless set here
-    s.update({k: v for k, v in (jload(SETTINGS, {}) or {}).items() if k in DEFAULTS})
+    s.update({k: v for k, v in ((jload(SETTINGS, {}) if saved is None else saved) or {}).items() if k in DEFAULTS})
     try:
         s["max_jobs"] = max(1, min(10, int(s["max_jobs"])))
     except (TypeError, ValueError):
@@ -192,18 +192,24 @@ def settings():
 
 
 def set_settings(changes):
-    cur = settings()
-    before = cur.get("start_with_windows")
-    if (changes or {}).get("overnight") and not cur.get("overnight"):   # overnight builds switched on now
-        jsave(NIGHT_FILE, dict(jload(NIGHT_FILE, {}) or {}, enabled_at=time.time()))
-    if (changes or {}).get("ai_auto_approve") and not cur.get("ai_auto_approve"):   # switched on now: older quotes stay manual
-        cur["ai_auto_at"] = now()
-    for k, v in (changes or {}).items():
-        if k in DEFAULTS:
-            cur[k] = v
-    if "clip_tab" in (changes or {}) or "ai_tab" in (changes or {}):
-        cur["tabs_named"] = True           # names someone typed stay as typed, even an old built-in one
-    jsave(SETTINGS, cur)
+    # the file is read strictly and saved under its lock (2026-12-04): a read that failed for a moment gave the defaults,
+    # and this save wrote them over every setting the user had made (peeak_store.py)
+    import peeak_store
+    with peeak_store.edit(SETTINGS, {}) as saved:
+        cur = settings(saved)
+        before = cur.get("start_with_windows")
+        if (changes or {}).get("overnight") and not cur.get("overnight"):   # overnight builds switched on now
+            with peeak_store.edit(NIGHT_FILE, {}) as nf:
+                nf["enabled_at"] = time.time()
+        if (changes or {}).get("ai_auto_approve") and not cur.get("ai_auto_approve"):   # switched on now: older quotes stay manual
+            cur["ai_auto_at"] = now()
+        for k, v in (changes or {}).items():
+            if k in DEFAULTS:
+                cur[k] = v
+        if "clip_tab" in (changes or {}) or "ai_tab" in (changes or {}):
+            cur["tabs_named"] = True           # names someone typed stay as typed, even an old built-in one
+        saved.clear()
+        saved.update(cur)
     s = settings()
     if bool(s.get("start_with_windows")) != bool(before):
         startup(bool(s.get("start_with_windows")))
@@ -258,8 +264,14 @@ def _hist_locked(fn):
     return run
 
 
-def history():
-    h = jload(HISTORY, {"jobs": {}}) or {"jobs": {}}
+def history(strict=False):
+    """The job history. strict (every writer): read with peeak_store.load_strict, so a read that failed for a moment can't be
+    saved back as an empty history (2026-12-04)."""
+    if strict:
+        import peeak_store
+        h = peeak_store.load_strict(HISTORY, {"jobs": {}}) or {"jobs": {}}
+    else:
+        h = jload(HISTORY, {"jobs": {}}) or {"jobs": {}}
     jobs, merged = h.get("jobs") or {}, {}
     for k, e in jobs.items():                    # older entries used other key shapes: fold them into one per page
         nk = jkey({"id": k}) if re.search(r"[0-9a-f]{8}", k or "") else k
@@ -275,12 +287,18 @@ def history():
     return h
 
 
+def _save_history(h):
+    """With the previous good file kept as history.json.bak: what history(strict=True) comes back from when the file is broken."""
+    import peeak_store
+    peeak_store.save(HISTORY, h, backup=True)
+
+
 @_hist_locked
 def record(jobs, at=None):
     """Compare the jobs from Notion with what history saw last time; note each Status/Stage change and the posted /
     uploaded dates. Returns the list of changes [(code, field, old, new)]."""
     at = at or now()
-    h = history()
+    h = history(strict=True)
     hj = h.setdefault("jobs", {})
     changes = []
     for j in jobs:
@@ -303,7 +321,7 @@ def record(jobs, at=None):
         if not e.get("uploaded") and (_has(j.get("status"), "uploaded") or _has(j.get("stage"), "uploaded")) and e["events"]:
             e["uploaded"] = at
     h["updated"] = at
-    jsave(HISTORY, h)
+    _save_history(h)
     return changes
 
 
@@ -312,19 +330,21 @@ def backfill(pj):
     """Job history for past work (user, 2026-11-22: "yes fill the job history tab with past work"): every job the job
     lists know, with Posted = its first Frame.io upload on record (the hourly check's first_upload) and Uploaded = the
     job list's uploaded date when it has one. Only fills what's empty; dates from records are marked as such."""
-    h = history()
+    h = history(strict=True)
     hj = h.setdefault("jobs", {})
     known = list((jload(os.path.join(HERE, "jobs.json"), {}) or {}).get("jobs") or [])
     try:
         known += pj.jobs_claude()[0]
     except Exception:
         pass
-    first = {}
+    import peeak_key as K
+    first = {}                         # {job key (batch + code, from the name the share was read for): first upload}
     for link, e in ((jload(FIO_WATCH, {}) or {}).get("jobs") or {}).items():
         c = pj.code_of((e or {}).get("job"))
+        lb = K.label_of((e or {}).get("job"), c)
         fu = str((e or {}).get("first_upload") or "")[:16]
-        if c and fu and (c not in first or fu < first[c]):
-            first[c] = fu
+        if lb and fu and (lb not in first or fu < first[lb]):
+            first[lb] = fu
     ch = 0
     for j in known:
         key = jkey(j)
@@ -335,7 +355,7 @@ def backfill(pj):
             e = hj[key] = {"code": j.get("code"), "title": j.get("title"), "url": j.get("url"), "board": j.get("board"),
                            "first_seen": now(), "events": [], "status": j.get("status"), "stage": j.get("stage")}
             ch += 1
-        fu = first.get(j["code"])
+        fu = K.find(first, j.get("title"), j["code"])      # this batch's share only (codes repeat across batches)
         if fu and (not e.get("posted") or fu < str(e["posted"])[:16]):     # the first Frame.io upload on record wins if earlier
             e["posted"], e["posted_from"] = fu, "Frame.io first upload (records)"
             ch += 1
@@ -345,33 +365,37 @@ def backfill(pj):
             ch += 1
     if ch:
         h["backfilled"] = now()
-        jsave(HISTORY, h)
+        _save_history(h)
     return ch
 
 
-def mark_posted_code(code, at=None):
+def mark_posted_code(code, at=None, title=None):
     _RT["posted_at"] = time.time()
     nudge("uploaded", follow=(0, 120, 300, 600, 900))     # the user sets the Status right after: catch it within minutes
-    return _mark_posted_code(code, at)
+    return _mark_posted_code(code, at, title)
 
 
 @_hist_locked
-def _mark_posted_code(code, at=None):
+def _mark_posted_code(code, at=None, title=None):
     """The user pressed Uploaded after Approve & post: the posted date (first time only) and an "uploaded_to_frameio" mark
     for this round; returns the job's Notion page so the page can offer "Set Status to In Review"."""
-    h = history()
-    hit = None
-    for key, e in (h.get("jobs") or {}).items():
-        if e.get("code") == code:
-            hit = (key, e)
-    if not hit:
+    h = history(strict=True)
+    # this job: its code AND, with a project name or title, its batch (2026-12-04: the last entry with the code won, so posting
+    # Batch 44's CR-036 marked Batch 48's as posted). Two batches and nothing to tell them apart: nothing is marked.
+    import peeak_key as K
+    hits = [(key, e) for key, e in (h.get("jobs") or {}).items() if K.same_code(e.get("code"), code)]
+    if title and K.batch(title):
+        hits = [(key, e) for key, e in hits if K.batch(e.get("title")) in (K.batch(title), None)]
+    if len({K.batch(e.get("title")) for _, e in hits} - {None}) > 1:
+        return {"ok": False, "notion": None, "error": f"two batches have {code}: say which project was uploaded"}
+    if not hits:
         return {"ok": True, "notion": None, "note": "this job isn't in the history yet (the next Notion read adds it)"}
-    key, e = hit
+    key, e = hits[-1]
     if not e.get("posted"):
         e["posted"] = at or now()
     e.setdefault("frameio_posts", []).append(at or now())
     e["frameio_posts"] = e["frameio_posts"][-20:]
-    jsave(HISTORY, h)
+    _save_history(h)
     with _STATE_LOCK:
         st = _state()                 # a fixed revision that's now posted is over on our side
         r = (st.get("revisions") or {}).get(key)
@@ -404,12 +428,13 @@ def _mine(r):
     return r.get("pid") == os.getpid() and r.get("boot", BOOT) == BOOT
 
 
-def claim(code, why, owner=None):
+def claim(code, why, owner=None, title=None):
     """owner ("revision", "notes", "build"): release(code, owner) then only removes a claim that is still its own, so a notes
-    round ending can't delete the claim a revision round took meanwhile (stress-test review 2026-11-25)."""
+    round ending can't delete the claim a revision round took meanwhile (stress-test review 2026-11-25). title: the job's
+    Notion name or project, kept in the claim so a reader can tell which batch's job holds it (2026-12-04)."""
     os.makedirs(CLAIMS, exist_ok=True)
     jsave(os.path.join(CLAIMS, f"{code}.json"), {"code": code, "by": "peeak. engine", "pid": os.getpid(), "boot": BOOT, "at": now(), "why": why,
-                                                 "owner": owner})
+                                                 "owner": owner, **({"title": str(title)} if title else {})})
 
 
 def _claim_by(code):
@@ -420,13 +445,37 @@ def _claim_by(code):
     return str((jload(p, {}) or {}).get("by") or "someone")
 
 
+def _busy_names():
+    """What something in this peeak. is writing right now (a notes round, a build, a prep), as names that carry the job's batch
+    when it's known (a project or Notion name, a "batch44|CR-036" key): compare them with peeak_key.match / same."""
+    names = [p for p in _NOTES["running"] if p]
+    names += [r.get("project") or r.get("title") or r.get("code") for r in notes_view() if r.get("state") == "working" and _mine(r)]
+    names += [_label(b.get("title"), b.get("code")) for b in builds_view() if b.get("state") == "working" and _mine(b)]
+    names += list(_INTAKE["running"])
+    return [n for n in names if n]
+
+
+def _label(title, code):
+    import peeak_key as K
+    return K.label_of(title, code)
+
+
+def _codes_of(keys):
+    import peeak_key as K
+    return {K.split(k)[1] for k in keys} - {None}
+
+
+def busy_job(code, title=None):
+    """Is this job (its batch + code) being written by this peeak. now? A busy name without a batch counts for every batch."""
+    import peeak_key as K
+    return any(K.match(n, title, code) for n in _busy_names())
+
+
 def _codes_busy():
-    """Jobs whose project something in this peeak. is writing right now: a notes round, a build, a prep."""
-    codes = {re.search(r"((?:CR|C)-\d{2,5})", p).group(1) for p in _NOTES["running"] if re.search(r"((?:CR|C)-\d{2,5})", p)}
-    codes |= {r.get("code") for r in notes_view() if r.get("state") == "working" and _mine(r)}
-    codes |= {b.get("code") for b in builds_view() if b.get("state") == "working" and _mine(b)}
-    codes |= set(_INTAKE["running"])
-    return codes
+    """The codes of the jobs whose project something in this peeak. is writing right now: a notes round, a build, a prep
+    (by code: the engine's own checks hold off every batch of a code while one is written)."""
+    import peeak_key as K
+    return {K.split(n)[1] for n in _busy_names()} - {None}
 
 
 def clean_dead():
@@ -456,9 +505,19 @@ def release(code, owner=None):
         pass
 
 
-def claimed(code):
-    """Read by review_server's Frame.io auto-fix and by autofix_watch.py: a claimed job's notes are the engine's."""
-    return bool(code) and os.path.isfile(os.path.join(CLAIMS, f"{code}.json"))
+def claimed(code, title=None):
+    """Read by review_server's Frame.io auto-fix and by autofix_watch.py: a claimed job's notes are the engine's.
+    title (a project or Notion name): only when the claim is this batch's job; a claim that doesn't say its batch counts for
+    every batch of the code. Without title (the engine itself, before it claims): any claim on the code, since the claim file
+    is one per code (2026-12-04)."""
+    p = os.path.join(CLAIMS, f"{code}.json")
+    if not code or not os.path.isfile(p):
+        return False
+    if not title:
+        return True
+    import peeak_key as K
+    held = (jload(p, {}) or {}).get("title")
+    return not held or K.same(held, title) or not (K.batch(held) and K.batch(title))
 
 
 # ---------- revisions ----------
@@ -576,14 +635,14 @@ def _revisions_update(jobs, comment_count=None, t=None):
             continue              # this round is being fixed or is fixed: a new round starts only after Status leaves In Revision
         if r and not r.get("engine") and handles(j.get("code"), bool(j.get("ai"))):
             r["engine"] = True    # auto-fix was switched on (or this job added to the test list) while it waited
-            claim(j.get("code"), "In Revision: the engine fixes this round", owner="revision")
+            claim(j.get("code"), "In Revision: the engine fixes this round", owner="revision", title=j.get("title"))
         n = comment_count(j) if comment_count else None
         if not r:
             r = revs[key] = {"code": j.get("code"), "title": j.get("title"), "url": j.get("url"), "since": t,
                              "last_change": t, "comments": n, "state": "waiting", "ai": bool(j.get("ai")),
                              "engine": handles(j.get("code"), bool(j.get("ai")))}
             if r["engine"]:
-                claim(j.get("code"), "In Revision: the engine fixes this round", owner="revision")
+                claim(j.get("code"), "In Revision: the engine fixes this round", owner="revision", title=j.get("title"))
         if j.get("frame_link"):
             r["frame_link"] = j["frame_link"]
         if r.get("state") == "waiting":
@@ -666,8 +725,15 @@ FIO_READS = os.path.join(HERE, "cache", "frameio_reads.json")   # the engine's o
 
 def save_share(link, title, res):
     """Keep the read in peeak.'s own file (the hourly check owns manly-frameio-watch.json; two writers of one file lose
-    each other's changes: the BETA-01 session, 2026-11-22). fio_watch() lays these over the watch file for every reader."""
-    w = jload(FIO_READS, {}) or {}
+    each other's changes: the BETA-01 session, 2026-11-22). fio_watch() lays these over the watch file for every reader.
+    Read strictly and saved under the file's lock (2026-12-04): two reads finishing together each saved the file as they had
+    read it, and the later one dropped the other's comments; a read that failed for a moment saved every share as gone."""
+    import peeak_store
+    with peeak_store.edit(FIO_READS, {}) as w:
+        _save_share(w, link, title, res)
+
+
+def _save_share(w, link, title, res):
     e = w.setdefault("jobs", {}).setdefault(link, {"job": title})
     e["job"] = e.get("job") or title
     ups = e.setdefault("uploads", {})
@@ -684,7 +750,6 @@ def save_share(link, title, res):
             if isinstance(a.get("attachments"), list):
                 atts[a["name"]] = [x for x in a["attachments"] if isinstance(x, dict) and x.get("url")]
     e["peeak_read"] = now()
-    jsave(FIO_READS, w)
 
 
 def fio_watch(watch_path=FIO_WATCH):
@@ -718,9 +783,8 @@ def _read_share(reader, key, link, title, t=None):
             st = _state()
             r = (st.get("revisions") or {}).get(key)
             if r and r.get("state") == "waiting":
-                t = time.time()
                 if n != r.get("comments"):
-                    r.update(comments=n, last_change=t)
+                    r.update(comments=n, last_change=time.time())   # not t: that's the slot's start, _fio_done needs it
                 r["read_at"], r["read_error"], r["read_fail_since"] = now(), None, None
                 jsave(STATE, st)
         _health("frameio", True, f"{title or link}: {n} comment(s)")
@@ -776,15 +840,18 @@ def read_only_tick(pj, reader=None):
 
 
 def posted_view():
-    """{code: when peeak. saw a video posted on its Frame.io share} for jobs Notion still has before In Review."""
+    """{job key (peeak_key.label, "batch44|CR-036"): when peeak. saw a video posted on its Frame.io share} for jobs Notion still
+    has before In Review. Marks saved before 2026-12-04 are keyed by the bare code (peeak_key.find reads both)."""
     return dict(_state().get("posted") or {})
 
 
-def _built(code):
+def _built(code, title=None):
     """The job has been built (a finished engine build, or the producer's hand-over file): posting it is the next step."""
-    if any(b.get("code") == code and b.get("state") == "done" for b in builds_view()):
+    import peeak_key as K
+    if any(b.get("code") == code and b.get("state") == "done" and (not title or not b.get("title") or K.same(b["title"], title))
+           for b in builds_view()):
         return True
-    d = _job_dir(code)
+    d = _job_dir(code, title)
     return bool(d and os.path.isfile(os.path.join(d, "_analysis", "studio", "HANDOVER.json")))
 
 
@@ -794,18 +861,19 @@ def poll_posted(pj, reader):
     Notion is read again now and over the next few minutes (the Status change usually follows)."""
     if not reader:
         return
+    import peeak_key as K
     jobs = (jload(os.path.join(HERE, "jobs.json"), {}) or {}).get("jobs") or []
     posted = posted_view()
     for j in jobs:
         code, link = j.get("code"), j.get("frame_link")
-        if not code or not link or j.get("kind") not in ("new", "doing") or code in posted or j.get("ai"):
+        if not code or not link or j.get("kind") not in ("new", "doing") or K.find(posted, j.get("title"), code) is not None or j.get("ai"):
             continue
-        if time.time() - _POSTED["last"].get(code, 0) < POSTED_EVERY_S or not _built(code):
-            continue
+        if time.time() - _POSTED["last"].get(jkey(j), 0) < POSTED_EVERY_S or not _built(code, j.get("title")):
+            continue                       # (timed per Notion page: two batches of one code are two jobs)
         t = _fio_slot(reader, link)
         if not t:
             return
-        _POSTED["last"][code] = time.time()
+        _POSTED["last"][jkey(j)] = time.time()
         _th.Thread(target=_read_posted, args=(reader, code, link, j.get("title"), t), name="frameio-posted", daemon=True).start()
         return
 
@@ -828,7 +896,7 @@ def poll_review(pj, reader):
         code, link = j.get("code"), j.get("frame_link")
         if not code or not link or j.get("ai") or j.get("kind") not in ("review", "revision"):
             continue
-        last = _REVIEW["last"].get(code, 0)
+        last = _REVIEW["last"].get(link, 0)     # per share (each batch's job has its own), not per code
         if time.time() - last >= (REVIEW_EVERY_S if j.get("kind") == "review" else REVISION_READ_S):
             due.append((last, code, link, j.get("title")))
     if not due:
@@ -837,7 +905,7 @@ def poll_review(pj, reader):
     t = _fio_slot(reader, link)
     if not t:
         return
-    _REVIEW["last"][code] = time.time()
+    _REVIEW["last"][link] = time.time()
 
     def go():
         try:
@@ -875,13 +943,15 @@ def _read_posted(reader, code, link, title, t=None):
 
 
 def seen_posted(code, title=None, names=()):
-    """The job's video is on Frame.io: In Review in peeak. now (Notion catches up on its own Status change)."""
+    """The job's video is on Frame.io: In Review in peeak. now (Notion catches up on its own Status change). Kept under the
+    job's batch + code (peeak_key.label_of): Batch 48's CR-036 posted doesn't move Batch 44's."""
+    import peeak_key as K
     with _STATE_LOCK:
         st = _state()
         p = st.setdefault("posted", {})
-        if code in p:
+        if K.find(p, title, code) is not None:
             return False
-        p[code] = {"at": now(), "files": list(names)[:10]}
+        p[K.label_of(title, code)] = {"at": now(), "files": list(names)[:10], **({"title": title} if title else {})}
         jsave(STATE, st)
     nudge("posted on Frame.io", (0, 60, 180, 420))
     _ping(f"{code} is on Frame.io", "peeak. saw the video on its Frame.io share: it's in In Review now.", "info")
@@ -891,11 +961,13 @@ def seen_posted(code, title=None, names=()):
 
 def prune_posted(js):
     """Once Notion has moved a posted job on (In Review, In Revision, Ready for Upload, Done), Notion decides its tab again."""
-    kinds = {j.get("code"): j.get("kind") for j in js or [] if j.get("code")}
+    import peeak_key as K
+    early = [j for j in js or [] if j.get("code") and j.get("kind") in ("new", "doing")]
     with _STATE_LOCK:
         st = _state()
         p = st.get("posted") or {}
-        gone = [c for c in p if kinds.get(c) not in ("new", "doing")]
+        # a mark stays while its own job (same code, same batch when both say one) is still new or in progress in Notion
+        gone = [k for k in p if not any(K.match(k, j.get("title"), j.get("code")) for j in early)]
         for c in gone:
             p.pop(c, None)
         if gone:
@@ -908,11 +980,12 @@ def poll_comments(pj, reader):
     7-minute quiet timer restarts on every new comment."""
     if not reader:
         return
-    links = {k: v.get("link") for k, v in (pj.frameio() or {}).items()}
+    import peeak_key as K
+    links = {k: v.get("link") for k, v in (pj.frameio() or {}).items()}     # keyed by batch + code (peeak_key.label)
     for key, r in (_state().get("revisions") or {}).items():
         if r.get("state") != "waiting":
             continue
-        link = r.get("frame_link") or links.get(r.get("code"))
+        link = r.get("frame_link") or K.find(links, r.get("title"), r.get("code"))
         if not link or time.time() - _FIO["last"].get(key, 0) < FIO_EVERY_S:
             continue
         t = _fio_slot(reader, link)
@@ -1000,11 +1073,11 @@ def _ping(title, text, level, tg=None, project=None):
         pass
 
 
-def _result_file(code, since=None):
+def _result_file(code, since=None, title=None):
     """<job>\\_analysis\\studio\\R<n>_engine\\engine_result.json (PR-ENGINE-01 step 6), the newest one written after the
     round began."""
     import glob
-    files = [f for d in _paths().job_dirs(code) for f in glob.glob(os.path.join(d, "_analysis", "studio", "R*_engine", "engine_result.json"))]
+    files = [f for d in _job_dirs(code, title) for f in glob.glob(os.path.join(d, "_analysis", "studio", "R*_engine", "engine_result.json"))]
     files = [f for f in files if not since or os.path.getmtime(f) >= float(since)]
     if not files:
         return None
@@ -1044,7 +1117,7 @@ def _run_revision(key, r):
             except ValueError:
                 out = None
         if not isinstance(out, dict):      # the line got lost (or wasn't an object): the card saves the same JSON in the round folder
-            out = _result_file(code, since=t_run)
+            out = _result_file(code, since=t_run, title=r.get("title"))
         out = out if isinstance(out, dict) else None   # this run's file only (an earlier try's would be read as this one's)
         _count_standing(out)
         if res.get("limited"):
@@ -1236,7 +1309,7 @@ def _learn_build(key, job, code, out, t0):
     """peeak. learns from the strategist's reviews inside a build too: what the editor got wrong before the user saw it."""
     try:
         import glob, peeak_cooking
-        folder = peeak_cooking.job_folder(code)
+        folder = peeak_cooking.job_folder(code, job.get("title"))
         st = os.path.join(folder, "_analysis", "studio") if folder else ""
         files = sorted(glob.glob(os.path.join(st, "r*", "strategist", "strategist.md")) + glob.glob(os.path.join(st, "r*", "strategist.md")))
         if not files:
@@ -1338,7 +1411,7 @@ def strategist_file(code, title):
     out = os.path.join(BRIEF_DIR, f"{code}_{re.sub(r'[^A-Za-z0-9]+', '_', who)}.md")
     py = _paths().python_exe()
     tool = os.path.join(os.path.dirname(HERE), "tools", "strategist_notes.py")
-    if not (os.path.isfile(py) and os.path.isfile(tool)):
+    if not (py and os.path.isfile(py) and os.path.isfile(tool)):
         return None, who
     try:
         subprocess.run([py, "-X", "utf8", tool, "notes", who, "--concept", str(title or ""), "--out", out], capture_output=True,
@@ -1347,16 +1420,16 @@ def strategist_file(code, title):
         return None, who
     ok = os.path.isfile(out) and os.path.getsize(out) > 200
     if ok:
-        _copy_to_job(code, out, f"strategist_notes_{_slug(who)}.md")
+        _copy_to_job(code, out, f"strategist_notes_{_slug(who)}.md", title)
     return (out if ok else None), who
 
 
-def _copy_to_job(code, src, name):
+def _copy_to_job(code, src, name, title=None):
     """The strategist agent and the editor read the checklist from <job>\\_analysis\\ (BETA-01, 2026-11-23): put a copy there
     when the job folder exists already (a new job's folder is made by the intake: the prompt tells the producer to copy it)."""
     try:
         import peeak_cooking, shutil
-        folder = peeak_cooking.job_folder(code)
+        folder = peeak_cooking.job_folder(code, title)
         if folder:
             os.makedirs(os.path.join(folder, "_analysis"), exist_ok=True)
             shutil.copyfile(src, os.path.join(folder, "_analysis", name))
@@ -1374,7 +1447,7 @@ def strategist_profile(code, title=None, who=None):
     import subprocess
     py = _paths().python_exe()
     tool = os.path.join(os.path.dirname(HERE), "tools", "strategist_notes.py")
-    if not (os.path.isfile(py) and os.path.isfile(tool)):
+    if not (py and os.path.isfile(py) and os.path.isfile(tool)):
         return ""
     tries = [["--concept", str(title)]] if title else []
     if who:
@@ -1427,7 +1500,7 @@ def _brief_text(code, title):
                      f"tools\\strategist_notes.py notes \"{who}\" --concept \"<full Notion name>\" --out {target}; they are the build's basis.")
     try:
         import peeak_memory
-        mem = peeak_memory.digest(code)
+        mem = peeak_memory.digest(code, title=title)      # this batch's memory, never another batch's of the code
         if mem:
             parts.append(mem)
     except Exception:
@@ -1513,7 +1586,7 @@ def answer(kind, key, text, always=False, scope="all", value=None, src="peeak"):
                   step="Your answer is in: it runs again" + (" when CapCut is closed" if _capcut_open() else ""))
     if kind == "revision":
         if not claimed(r.get("code")):
-            claim(r.get("code"), "In Revision: the engine fixes this round (your answer)", owner="revision")
+            claim(r.get("code"), "In Revision: the engine fixes this round (your answer)", owner="revision", title=r.get("title"))
         _set_rev(key, state="ready", **fields)
     elif CANCEL_RX.match(text):            # "Cancel this build (keep V1 as it is)" queued it again (audit 2026-11-26, CR-051)
         _set_build(key, state="cancelled", manual=False, **dict(fields, step="Cancelled: your answer"))
@@ -1545,7 +1618,7 @@ def rerun(kind, key):
     fields = dict(result=None, step="Runs again" + (" when CapCut is closed" if _capcut_open() else ""), rerun_at=now(), pid=None, resumed=0)
     if kind == "revision":
         if not claimed(code):
-            claim(code, "In Revision: the engine fixes this round (run again)", owner="revision")
+            claim(code, "In Revision: the engine fixes this round (run again)", owner="revision", title=r.get("title"))
         _set_rev(key, state="ready", **fields)
     else:
         _set_build(key, state="queued", manual=True, queued_at=now(), **fields)
@@ -1728,9 +1801,10 @@ def is_ai_code(code, jobs=None, project=None):
         import peeak_jobs
         jobs = jobs if jobs is not None else (jload(os.path.join(HERE, "jobs.json"), {}) or {}).get("jobs") or []
         same = [x for x in jobs if str(x.get("code") or "").upper() == str(code or "").upper()]
-        bm = re.match(r"\s*(Batch\s*\d+)_", str(project or ""), re.I)
-        if bm:
-            same = [x for x in same if str(x.get("title") or "").lower().startswith(bm.group(1).lower())] or same
+        import peeak_key as K
+        b = K.batch(project)
+        if b:                          # that batch exactly ("Batch 4" was a prefix of "Batch 44"), never the other batch's job
+            same = [x for x in same if K.batch(x.get("title")) == b]
         j = same[0] if same else None
         return bool(j and (j.get("ai") or peeak_jobs.is_ai(j.get("title"), j.get("ad_format"))))
     except Exception:
@@ -1781,7 +1855,7 @@ def notes_tick():
         if held and "peeak" not in held.lower():
             continue                       # another producer (a Claude tab) has the job: it takes the notes there
         if not held:
-            claim(code, "the user's own notes (Send)", owner="notes")
+            claim(code, "the user's own notes (Send)", owner="notes", title=project)
         _NOTES["running"].add(project)
         running += 1
         key = f"notes|{project}|{now()}"
@@ -2028,7 +2102,8 @@ def _ask_phone(kind, key, code, out, question):
     except Exception:
         sent = None
     _ping(f"{code} needs you", question[:300], "ask", tg=False if sent else None)
-    _mem(code, kind if kind in ("build", "revision") else "other", f"Stopped for the user: {question}")
+    title = ((_state().get("revisions" if kind == "revision" else "builds") or {}).get(key) or {}).get("title")
+    _mem(code, kind if kind in ("build", "revision") else "other", f"Stopped for the user: {question}", title)   # its batch's memory
 
 
 def stock_text(code):
@@ -2071,8 +2146,10 @@ def _set_build(key, **kw):
         return b
 
 
-def _build_result_file(code, since):
-    files = [f for d in _paths().job_dirs(code) for f in [os.path.join(d, "_analysis", "studio", "engine_build.json")]
+def _build_result_file(code, since, title=None):
+    """The build's engine_build.json in this job's folder: its batch's, by the title (2026-12-04: any folder with the code was
+    read, so Batch 48's result could finish Batch 44's build)."""
+    files = [f for d in _job_dirs(code, title) for f in [os.path.join(d, "_analysis", "studio", "engine_build.json")]
              if os.path.isfile(f) and os.path.getmtime(f) >= since]
     return jload(max(files, key=os.path.getmtime), None) if files else None
 
@@ -2106,7 +2183,7 @@ def _run_build(key, job):
             except ValueError:
                 out = None
         out = out if isinstance(out, dict) else None
-        out = out or _build_result_file(code, t0)
+        out = out or _build_result_file(code, t0, job.get("title"))
         out = out if isinstance(out, dict) else None
         _count_standing(out)
         if res.get("limited"):
@@ -2129,7 +2206,7 @@ def _run_build(key, job):
             _ping(f"{code} is built", f"Ready to view in peeak.{f' · {dec} decided for you' if dec else ''}{f' · {qa_note}' if qa_note else ''}.",
                   "warn" if qa_note else "done")
             # the hand-over file turns peeak.'s card from building to ready; the build round can skip it (CR-055, 2026-11-26)
-            d = _job_dir(code)
+            d = _job_dir(code, job.get("title"))
             ho = os.path.join(d, "_analysis", "studio", "HANDOVER.json") if d else None
             if ho and not os.path.isfile(ho):
                 jsave(ho, {"at": now(), "project": out.get("project")})
@@ -2177,9 +2254,20 @@ def night_id(s=None, t=None):
     return None
 
 
-def _job_dir(code):
-    """The newest "*_<code>" job folder, at the top of the jobs' root or one month folder down (friends' bug report, 2026-12-01)."""
+def _job_dirs(code, title=None):
+    """This job's folders ("<batch>_<code>"), newest first, at the top of the jobs' root or one month folder down (friends' bug
+    report, 2026-12-01). With a title, only its batch's (2026-12-04: the newest batch's folder with that code was taken, so
+    Batch 44's CR-036 read Batch 48's PREP, HANDOVER and engine results). Without one, two batches of the code give none."""
+    import peeak_key as K
     hits = [d for d in _paths().job_dirs(code) if os.path.isdir(d)]
+    b = K.batch(title)
+    if b:
+        return [d for d in hits if K.batch(os.path.basename(d)) == b]
+    return hits if len({K.batch(os.path.basename(d)) for d in hits} - {None}) <= 1 else []
+
+
+def _job_dir(code, title=None):
+    hits = _job_dirs(code, title)
     return hits[0] if hits else None
 
 
@@ -2202,19 +2290,19 @@ def _where(code, title):
         return ""
 
 
-def prepped(code):
+def prepped(code, title=None):
     """The new-job check (PR-INTAKE-05) already downloaded and prepped it: those build first at night."""
-    d = _job_dir(code)
+    d = _job_dir(code, title)
     return bool(d and os.path.isfile(os.path.join(d, "_analysis", "PREP.md")))
 
 
 PREPPING_STALE_S = 4 * 3600       # a marker older than this was left by a crashed check (a full prep takes ~7-9 min + downloads)
 
 
-def prepping(code):
+def prepping(code, title=None):
     """The new-job check is downloading/prepping it right now (<job>\\_analysis\\prep\\prepping.json, written before the first
     download, removed by prep_job.py at its end; BETA-01, 2026-11-23): don't build a job whose footage is still landing."""
-    d = _job_dir(code)
+    d = _job_dir(code, title)
     p = os.path.join(d, "_analysis", "prep", "prepping.json") if d else None
     return bool(p and os.path.isfile(p) and time.time() - os.path.getmtime(p) < PREPPING_STALE_S)
 
@@ -2225,16 +2313,18 @@ def night_view(s=None, pj=None):
     nid = night_id(s)
     builds = builds_view()
     jobs = (jload(os.path.join(HERE, "jobs.json"), {}) or {}).get("jobs") or []
-    st = {b.get("code") for b in builds if b.get("state") in ("working", "done", "failed")}
+    import peeak_key as K
+    st = {_label(b.get("title"), b.get("code")): True for b in builds if b.get("state") in ("working", "done", "failed")}
     try:
-        st |= set(started_codes(pj)) if pj else set()       # started in a Claude tab: not waiting for the night
+        st.update(started_codes(pj) if pj else {})         # started in a Claude tab: not waiting for the night
     except Exception:
         pass
-    waiting = [j for j in jobs if _is_new(j) and not j.get("ai") and j.get("code") and j["code"] not in st and not claimed(j["code"])]
+    waiting = [j for j in jobs if _is_new(j) and not j.get("ai") and j.get("code") and K.find(st, j.get("title"), j["code"]) is None
+               and not claimed(j["code"])]
     nf = jload(NIGHT_FILE, {}) or {}
     return {"on": s.get("overnight"), "now": nid, "from": s["night_from"], "to": s["night_to"], "max": s["night_max_jobs"], "cap": s["night_cap"],
             "started": [b.get("code") for b in builds if nid and b.get("night") == nid],
-            "waiting": [{"code": j["code"], "title": j.get("title"), "prepped": prepped(j["code"]), "prepping": prepping(j["code"])} for j in waiting][:20],
+            "waiting": [{"code": j["code"], "title": j.get("title"), "prepped": prepped(j["code"], j.get("title")), "prepping": prepping(j["code"], j.get("title"))} for j in waiting][:20],
             "summary": nf.get("last"), "seen": nf.get("seen")}
 
 
@@ -2279,7 +2369,12 @@ def night_tick(t=None):
     nid = night_id(s, end - 60)
     if not nid:
         return None
-    nf = jload(NIGHT_FILE, {}) or {}
+    import peeak_store
+    with peeak_store.locked(NIGHT_FILE):
+        return _night_morning(s, nid, peeak_store.load_strict(NIGHT_FILE, {}))
+
+
+def _night_morning(s, nid, nf):
     start = time.mktime(time.strptime(f"{nid} {s['night_from']}", "%Y-%m-%d %H:%M"))
     if float(nf.get("enabled_at") or 0) > start:
         return None                             # switched on after that night began: no summary for it
@@ -2402,12 +2497,12 @@ def builds_run(pj):
         if running >= limit:
             return
         code = b.get("code")
-        if claimed(code) or prepping(code) or _intake_running(code) or code in _codes_busy():
+        if claimed(code) or prepping(code, b.get("title")) or _intake_running(code, b.get("title")) or code in _codes_busy():
             continue                       # its footage is still landing, or another producer has it: next tick
         if time.time() - _RT.get("last_build_start", 0) < 20:
             return                         # a short gap between starts, so two downloads don't begin in the same second
         _RT["last_build_start"] = time.time()
-        claim(code, "build: started in peeak.", owner="build")
+        claim(code, "build: started in peeak.", owner="build", title=b.get("title"))
         _set_build(key, state="working", step="Starting: reading the job", started_queue=now(), pid=os.getpid(), boot=BOOT)   # ours from now
         _job_tab(pj, {"code": code, "title": b.get("title"), "url": b.get("url")})
         _BUILDS[key] = code
@@ -2420,10 +2515,11 @@ def builds_run(pj):
         return                             # tonight's cap is reached: the rest wait for the day (or tomorrow night)
     jobs = (jload(os.path.join(HERE, "jobs.json"), {}) or {}).get("jobs") or []
     tc = [] if nid else (s.get("test_codes") or [])
+    import peeak_key as K
     started = started_codes(pj)            # Start pressed for it already: the Claude tab (or its job tab) builds it, never twice
     nxt = 0 if nid else float(s.get("test_next_after") or 0)
     seen = {k: v.get("first_seen") for k, v in (history().get("jobs") or {}).items()} if nxt else {}
-    order = (lambda j: (not prepped(j["code"]), j.get("created") or "")) if nid else (lambda j: j.get("created") or "")
+    order = (lambda j: (not prepped(j["code"], j.get("title")), j.get("created") or "")) if nid else (lambda j: j.get("created") or "")
     for j in sorted((j for j in jobs if _is_new(j) and not j.get("ai") and j.get("code")), key=order):
         key, code = jkey(j), j["code"]
         if tc and code.upper() not in tc and not nxt:
@@ -2436,13 +2532,14 @@ def builds_run(pj):
             if fs < nxt:
                 continue
         b = builds.get(key) or {}
-        if b.get("state") in ("working", "done", "failed", "cancelled") or b.get("manual") or claimed(code) or code in started:
+        if (b.get("state") in ("working", "done", "failed", "cancelled") or b.get("manual") or claimed(code)
+                or K.find(started, j.get("title"), code) is not None):
             continue
         if _made_before(j):                # built by hand before peeak. knew it (friends' bug reports, 2026-12-01: CR-008)
             continue
-        if _intake_running(code) or code in _codes_busy():   # its prep or a notes round is on it: two writers (review 2026-11-25)
+        if _intake_running(code, j.get("title")) or code in _codes_busy():   # its prep or a notes round is on it: two writers
             continue
-        if prepping(code):                 # its footage is still landing (the new-job check's prep): next tick
+        if prepping(code, j.get("title")):   # its footage is still landing (the new-job check's prep): next tick
             continue
         if nxt:
             set_settings({"test_next_after": 0, "test_codes": [code]})   # that one job only
@@ -2451,7 +2548,7 @@ def builds_run(pj):
         if time.time() - _RT.get("last_build_start", 0) < 120:   # starts 2 min apart (PR-ENGINE-02 step 3: B-roll picks)
             return
         _RT["last_build_start"] = time.time()
-        claim(code, "build: the engine builds this job", owner="build")
+        claim(code, "build: the engine builds this job", owner="build", title=j.get("title"))
         _job_tab(pj, j)
         _set_build(key, code=code, title=j.get("title"), url=j.get("url"), state="working", queued_at=b.get("queued_at") or now(),
                    pid=os.getpid(), boot=BOOT, **({"night": nid} if nid else {}))
@@ -2476,10 +2573,11 @@ def _is_new(j):
 def _made_before(job):
     """A CapCut project or a peeak. preview for this job (its batch and code) already exists: someone built it, so an automatic
     build would only make a second copy (CR-008 was built again although v3 had three revision rounds)."""
+    import peeak_key as K
     title, code = str(job.get("title") or ""), str(job.get("code") or "")
-    if code not in title:
+    if not K.same_code(title, code):
         return False
-    head = re.sub(r"[\s_]+", " ", title[:title.find(code) + len(code)]).strip().lower()
+    want = K.key(title)                # batch AND code exactly: "batch 44 cr-05" was a prefix of "batch 44 cr-050 ..."
     roots = [os.path.join(HERE, "previews"),
              os.path.join(os.environ.get("LOCALAPPDATA", ""), "CapCut", "User Data", "Projects", "com.lveditor.draft")]
     for root in roots:
@@ -2487,7 +2585,7 @@ def _made_before(job):
             names = os.listdir(root)
         except OSError:
             continue
-        if any(re.sub(r"[\s_]+", " ", n).strip().lower().startswith(head) for n in names):
+        if any(K.key(n) == want for n in names):
             return True
     return False
 
@@ -2517,30 +2615,42 @@ def queue_build(job):
             "paused": settings().get("paused")}
 
 
-def cancel_build(code):
-    """Take a started job off peeak.'s queue before a worker has it."""
-    for key, b in (_state().get("builds") or {}).items():
-        if b.get("code") == code and b.get("state") == "queued" and b.get("manual"):
-            _set_build(key, state="cancelled", step="Taken off the queue", manual=False)
-            return {"ok": True}
-    return {"ok": False, "error": "it isn't waiting in peeak.'s queue"}
+def cancel_build(code, title=None, key=None):
+    """Take a started job off peeak.'s queue before a worker has it. key (the Notion page, jkey) or title (its Notion name)
+    say which job; with the code alone, only while one batch of that code waits (two give an error, never a guess)."""
+    import peeak_key as K
+    q = [(k, b) for k, b in (_state().get("builds") or {}).items() if b.get("state") == "queued" and b.get("manual")]
+    if key:
+        hits = [(k, b) for k, b in q if k == jkey({"id": key}) or k == key]
+    else:
+        hits = [(k, b) for k, b in q if K.match(K.label_of(b.get("title"), b.get("code")), title, code)]
+        if len({K.batch(b.get("title")) for _, b in hits}) > 1:
+            return {"ok": False, "error": f"two batches of {code} wait in the queue: say which (its Notion name)"}
+    if not hits:
+        return {"ok": False, "error": "it isn't waiting in peeak.'s queue"}
+    _set_build(hits[0][0], state="cancelled", step="Taken off the queue", manual=False)
+    return {"ok": True}
 
 
 def started_codes(pj, days=3):
-    """{job code: its newest Start request} for Starts pressed in the last few days that weren't refused (waiting, taken or
-    done). Those jobs are under Working on, and the background build leaves them alone (the tab or its job tab has them)."""
+    """{job key (peeak_key.label_of: "batch44|CR-036"): its newest Start request} for Starts pressed in the last few days that
+    weren't refused (waiting, taken or done). Those jobs are under Working on, and the background build leaves them alone (the
+    tab or its job tab has them). Look one up with peeak_key.find (2026-12-04: keyed by the code, Batch 48's Start counted
+    for Batch 44's CR-036)."""
+    import peeak_key as K
     out, t = {}, time.time()
     for r in pj.requests(80):              # newest first
         if r.get("kind") not in ("start_job", "start_ai_job") or r.get("status") not in ("waiting", "taken", "done"):
             continue
         code = (r.get("job") or {}).get("code")
+        lb = K.label_of((r.get("job") or {}).get("title"), code)
         try:
             if t - time.mktime(time.strptime(str(r.get("at"))[:19], "%Y-%m-%d %H:%M:%S")) > days * 86400:
                 continue
         except ValueError:
             continue
-        if code and code not in out:
-            out[code] = r
+        if lb and lb not in out:
+            out[lb] = r
     return out
 
 
@@ -2579,8 +2689,19 @@ VIEWS = [("Creator Program Pipeline", "Ready for Editing", "<Notion id>"),
          ("Content Pipeline", "Delivered this week", "<Notion id>")]
 VIEW_RE = re.compile(r"^view://[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$")
 VIEWS_CFG = os.path.join(os.path.expanduser("~"), ".claude", "manly-config.json")   # "notion_views" (outside AppData: see job_views)
-NO_VIEWS = ("Notion's job views aren't set up on this PC yet: in Claude, type set up peeak (it finds your boards' views "
-            "with the Notion connector)")
+NO_VIEWS = ("peeak. couldn't find your Notion job boards yet: Setup ▸ Find my job boards tries again (it needs the Notion "
+            "connector on your Claude account)")
+# The views a job read asks for: each board's views for an editor's jobs (BETA 0.05 PR-INTAKE-01; the peeak-setup skill's list)
+WANT_VIEWS = {"Content Pipeline": ("Ready for Editing", "Editing", "Final QA"),
+              "Creator Program Pipeline": ("Ready for Editing", "Editing")}
+VIEWS_PROMPT = """You are finding peeak.'s Notion job views. Read-only: use only notion-search and notion-fetch, never change anything.
+1. notion-search for "Content Pipeline", then for "Creator Program Pipeline": each is a page or a database with that exact title.
+2. notion-fetch each one. When it is a page, find the job database inside it (Content Pipeline holds it as "All Concepts") and
+   notion-fetch that database too. A database's answer lists its views, each with its name and a view:// link.
+3. Reply with ONLY this JSON list, one entry for each view below that you found, the link copied exactly (never guess one):
+[{"board": "Content Pipeline", "view": "Ready for Editing", "url": "view://..."}, ...]
+The views: Content Pipeline: "Ready for Editing", "Editing", "Final QA". Creator Program Pipeline: "Ready for Editing", "Editing"."""
+_FV = globals().get("_FV") or {"at": 0.0, "res": None, "busy": False}
 
 
 def job_views():
@@ -2665,6 +2786,108 @@ def find_me(name):
     return {"ok": True, "users": users[:12], "secs": r.get("secs")}
 
 
+def _answer_texts(ev, out):
+    """The text of each tool answer in a stream event, also a big answer Claude saved to a file ("saved to <path>.txt")."""
+    for c in (ev.get("message") or {}).get("content") or []:
+        if isinstance(c, dict) and c.get("type") == "tool_result":
+            cont = c.get("content")
+            if isinstance(cont, list):
+                cont = "".join(x.get("text", "") for x in cont if isinstance(x, dict))
+            cont = str(cont or "")
+            m = re.search(r"saved to (.+?\.txt)", cont)
+            if m:
+                try:
+                    with open(m.group(1).strip(), encoding="utf-8", errors="replace") as f:
+                        big = f.read()
+                    try:                           # the saved answer is JSON ({"title", "text", ...}): its text, unescaped
+                        d = json.loads(big)
+                        big = str(d.get("text") or big) if isinstance(d, dict) else big
+                    except ValueError:
+                        pass
+                    cont += "\n" + big
+                except OSError:
+                    pass
+            out.append(cont)
+
+
+VIEW_TAG = re.compile(r'<view url="(view://[0-9a-f\-]{32,36})">\s*(\{.*?\})\s*</view>', re.S)
+
+
+def _view_names(answers):
+    """{view id (hex only): its name} from Notion's own database answers (<view url="view://…"> {"name": …} </view>)."""
+    out = {}
+    for m in VIEW_TAG.finditer("\n".join(answers)):
+        try:
+            name = json.loads(m.group(2)).get("name")
+        except (ValueError, AttributeError):
+            continue
+        if isinstance(name, str):
+            out[re.sub(r"[^0-9a-f]", "", m.group(1)[len("view://"):].lower())] = name.strip()
+    return out
+
+
+def pick_views(reply, answers):
+    """The wanted views in Claude's JSON reply whose link Notion's own answers really hold (a made-up link never gets in),
+    one per board and view, in WANT_VIEWS order."""
+    i, j = (reply or "").find("["), (reply or "").rfind("]")
+    try:
+        got = json.loads(reply[i:j + 1]) if i >= 0 and j > i else []
+    except ValueError:
+        got = []
+    raw = re.sub(r"[^0-9a-f]", "", "\n".join(answers).lower())
+    names = _view_names(answers)
+    best = {}
+    for v in got if isinstance(got, list) else []:
+        if not isinstance(v, dict):
+            continue
+        b, n, u = str(v.get("board") or "").strip(), str(v.get("view") or "").strip(), str(v.get("url") or "").strip()
+        if n not in WANT_VIEWS.get(b, ()) or not VIEW_RE.match(u) or (b, n) in best:
+            continue
+        h = re.sub(r"[^0-9a-f]", "", u[len("view://"):].lower())
+        if h in names and names[h] != n:   # Notion named that link another view: never the wrong view's jobs
+            continue
+        if h in raw:
+            best[(b, n)] = {"board": b, "view": n, "url": u}
+    return [best[(b, n)] for b, ns in WANT_VIEWS.items() for n in ns if (b, n) in best]
+
+
+def find_views(force=False):
+    """The Notion job views for this PC, found by peeak.'s own background Claude with the Notion connector (user, 2026-12-11:
+    friends had to type "set up peeak" in a Claude tab first, or peeak. never got their jobs). Read-only; saved as
+    "notion_views" in ~\\.claude\\manly-config.json. Without force, at most once per 10 minutes. Returns {"ok", "views",
+    "missing", "error"}."""
+    import peeak_worker as W
+    if job_views() and not force:
+        return {"ok": True, "views": [{"board": b, "view": v, "url": u} for b, v, u in job_views()], "missing": []}
+    if _FV["busy"]:
+        return {"ok": False, "error": "already looking for your job boards: give it a minute"}
+    if not force and time.time() - _FV["at"] < 600:
+        return _FV["res"] or {"ok": False, "error": "tried a moment ago"}
+    if not W.auth().get("signed_in"):
+        return {"ok": False, "error": "sign in to Claude first (Setup ▸ Sign in to Claude)", "need_signin": True}
+    _FV.update(busy=True, at=time.time())
+    try:
+        answers = []
+        r = W.run(VIEWS_PROMPT, what="find job boards", model="sonnet", timeout=420, on_line=lambda ev: _answer_texts(ev, answers),
+                  tools=["mcp__claude_ai_Notion__notion-search", "mcp__claude_ai_Notion__notion-fetch", "ToolSearch"],
+                  extra=["--disallowedTools", "Bash,PowerShell,Agent,Task,Write,Edit,NotebookEdit,WebFetch,WebSearch,Read,Grep,Glob"])
+        if r.get("limited"):
+            res = {"ok": False, "error": "Claude's usage limit is reached right now: peeak. tries again later"}
+        elif not answers:
+            res = {"ok": False, "error": r.get("error") or "Notion didn't answer: is the Notion connector on this Claude account?"}
+        else:
+            views = pick_views(r.get("text") or "", answers)
+            missing = [f"{b} ▸ {n}" for b, ns in WANT_VIEWS.items() for n in ns if not any(v["board"] == b and v["view"] == n for v in views)]
+            if views:
+                _paths()._save_config(notion_views=views)
+            res = {"ok": bool(views), "views": views, "missing": missing,
+                   "error": None if views else "Claude couldn't find the job boards (Content Pipeline, Creator Program Pipeline) in your Notion"}
+        _FV["res"] = res
+        return res
+    finally:
+        _FV["busy"] = False
+
+
 def _worker_read(pj):
     """The job boards through peeak.'s background Claude and the Notion connector (no Notion key; user 2026-11-22).
     About a minute and a small model; writes PEEAK\\jobs.json in the same shape the Jobs tab already reads."""
@@ -2676,10 +2899,13 @@ def _worker_read(pj):
     # peeak. reads every raw answer (inline, or the file a big answer is saved to), keeps the editor's rows, and asks for
     # the next pages itself (a big answer's next_cursor is in its saved file, which the model doesn't open).
     views = job_views()
+    if not views:                          # a new PC: peeak. finds the boards' views itself (2026-12-11), then reads them
+        fv = find_views()
+        views = job_views()
+        if not views:
+            raise NotionRefused(NO_VIEWS + (f" · {fv['error']}" if fv.get("error") else ""))
     board_of = {u: b for b, v, u in views}
     name_of = {u: f"{b} ▸ {v}" for b, v, u in views}
-    if not board_of:
-        raise NotionRefused(NO_VIEWS)
     todo = [(u, None) for u in board_of]
     done_views, rows, seen, secs, cost, rounds, refused = set(), [], set(), 0.0, 0.0, 0, {}
     direct, r = _notion_direct(), {}
@@ -2867,7 +3093,15 @@ def _jobs_from(pj, ed, board_of, done_views, rows, secs, cost, rounds, r, via, r
     # views' date filters) stay as the last list had them; a job the views do hold comes from Notion fresh
     pid = lambda j: re.sub(r"[^0-9a-f]", "", (j.get("id") or j.get("url") or "").lower())[-32:]
     have = {pid(j) for j in jobs}
-    prev = last = (jload(os.path.join(HERE, "jobs.json"), {}) or {}).get("jobs") or []
+    import peeak_store
+    jf = os.path.join(HERE, "jobs.json")
+    with peeak_store.locked(jf):            # read strictly and saved under its lock (2026-12-04): peeak.'s Notion read and
+        return _sync_save(pj, jf, jobs, have, pid, refused, arr, via, ed, r,   # tools\peeak_jobs_file.py write it too
+                          (peeak_store.load_strict(jf, {}) or {}).get("jobs") or [])
+
+
+def _sync_save(pj, jf, jobs, have, pid, refused, arr, via, ed, r, last):
+    prev = last
     if not any(j.get("kind") in ("upload", "uploaded") for j in prev):
         prev = pj.jobs_claude()[0]          # the new-job watch's list still knows the finished ones
     for j in prev:
@@ -2882,8 +3116,7 @@ def _jobs_from(pj, ed, board_of, done_views, rows, secs, cost, rounds, r, via, r
     jobs = pj.dedupe(jobs)                  # the kept rows came from two older lists: one row per job
     jobs.sort(key=lambda j: (j["kind"] != "new", j.get("created") or ""))
     _RT["via"] = via
-    jsave(os.path.join(HERE, "jobs.json"), {"ok": True, "source": "claude", "via": via, "updated": now(), "jobs": jobs,
-                                            "editor": ed, "secs": r.get("secs")})
+    jsave(jf, {"ok": True, "source": "claude", "via": via, "updated": now(), "jobs": jobs, "editor": ed, "secs": r.get("secs")})
     return jobs
 
 
@@ -2891,6 +3124,7 @@ _READ = globals().get("_READ", {"running": False})
 
 
 def _worker_sync(pj):
+    import peeak_store
     try:
         js = _worker_read(pj)
         changes = record(js)
@@ -2905,6 +3139,10 @@ def _worker_sync(pj):
             _health("notion", False, f"{len(js)} jobs read; {_RT['notion_refused']}")
         else:
             _health("notion", True, f"{len(js)} jobs via {_RT.get('via')}")
+    except peeak_store.Busy as e:
+        # a file of ours (jobs.json, history.json) stayed locked by another program: not a failed Notion read, so no
+        # backoff; this beat is skipped and the next one reads again (review 2026-12-04)
+        _RT["sync_busy"] = f"{now()} {e}"[:300]
     except Exception as e:
         # failures back off: 1, 5, 15, then 60 min between tries (friends' bug reports, 2026-12-01: 1,955 failed reads in
         # 3 days, every 20 s); Refresh in peeak. still reads at once
@@ -3046,7 +3284,7 @@ def status_view(pj=None):
             "usage": _usage(), "decided": decided()[:60], "emoji": _RT.get("emoji"),
             "revisions": revision_view(), "questions": questions(), "night": _night_safe(pj), "cache": _cache_view(),
             "inside": {"pid": os.getpid(), "work_keys": sorted(_WORK["keys"]), "notes_running": sorted(_NOTES["running"]),
-                       "intake_running": sorted(_INTAKE["running"]), "beat_at": _RT.get("beat_at"), "beat_step": _RT.get("beat_step"), "beat": beat_health(),
+                       "intake_running": sorted(_codes_of(_INTAKE["running"])), "beat_at": _RT.get("beat_at"), "beat_step": _RT.get("beat_step"), "beat": beat_health(),
                        "errors": {k: v for k, v in _RT.items() if k.endswith("_error") and v},
                        "exported": _export_once(), "frameio_read": {"running": bool(_FIO["busy"]), "reading": len(_FIO["busy"]), "since": _FIO.get("since"), "last": {k: time.strftime("%H:%M:%S", time.localtime(v)) for k, v in _FIO["last"].items()}},
                        "files": {"state": STATE, "settings": SETTINGS, "claims": CLAIMS, "previews": PREVIEWS_DIR}}}
@@ -3089,9 +3327,9 @@ def _night_safe(pj=None):
 
 
 def night_seen():
-    nf = jload(NIGHT_FILE, {}) or {}
-    nf["seen"] = (nf.get("last") or {}).get("night")
-    jsave(NIGHT_FILE, nf)
+    import peeak_store
+    with peeak_store.edit(NIGHT_FILE, {}) as nf:
+        nf["seen"] = (nf.get("last") or {}).get("night")
     return {"ok": True}
 
 
@@ -3140,7 +3378,7 @@ def _emoji_run():
     try:
         py = _paths().python_exe()
         tool = os.path.join(os.path.dirname(HERE), "tools", "emoji_library.py")
-        if not (os.path.isfile(py) and os.path.isfile(tool)):
+        if not (py and os.path.isfile(py) and os.path.isfile(tool)):
             return
         r = subprocess.run([py, "-I", "-X", "utf8", tool, "--status"], capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=300, creationflags=0x08000000, cwd=os.path.dirname(HERE))
@@ -3212,9 +3450,12 @@ def retry_starts(pj):
     res = pj.request("start_job", r["job"])
     if not res.get("ok") or res.get("already"):
         return None
-    old = jload(p, {}) or {}
-    old.update(retried=now(), retried_as=(res.get("request") or {}).get("file"))
-    jsave(p, old)
+    import peeak_store
+    try:      # a strict read-change-save: a lenient read that failed saved the request back with only these two fields
+        with peeak_store.edit(p, {}, backup=False) as old:
+            old.update(retried=now(), retried_as=(res.get("request") or {}).get("file"))
+    except peeak_store.Busy:
+        pass  # left unmarked: the new start request is newer than it, so it isn't retried again anyway
     _RETRY["last"] = t
     _ping(f"Starting {r['job'].get('code')} again", "A slot is free (or 10 minutes passed): peeak. sent its Start again.", "info")
     return r["job"].get("code")
@@ -3517,7 +3758,7 @@ def covered_tick():
     for key, r in list((_state().get("revisions") or {}).items()):
         if r.get("state") != "ready" or not r.get("engine") or r.get("ai") or key in _WORK["keys"] or r.get("code") in busy:
             continue                       # (a round a Claude tab owns, or an AI job's, is left to them)
-        c = f(r.get("code")) or {}
+        c = f(r.get("code"), r.get("title")) or {}
         if not c.get("covered"):
             continue
         why = (f"All {c.get('n')} Frame.io comment(s) were already fixed through your notes"
@@ -3545,10 +3786,10 @@ def prep_tick():
             continue
         _PREP["running"].add(key)
 
-        def go(key=key, code=r.get("code")):
+        def go(key=key, code=r.get("code"), title=r.get("title")):
             try:
                 _set_rev(key, prep_state="running", prep_started=time.time())
-                p = f(code) or {}
+                p = f(code, title) or {}
                 if p.get("busy"):          # another round's prep held the lock: try again next beat, not "prepped"
                     _set_rev(key, prep_state="waiting")
                     return
@@ -3587,30 +3828,50 @@ _INTAKE = globals().get("_INTAKE", {"running": set()})
 AI_TITLE = re.compile(r"(?<![A-Za-z])AI(?![A-Za-z])")
 
 
-def _intake_running(code):
-    return code in _INTAKE["running"]
+def _intake_running(code, title=None):
+    """A prep runs on this job now. _INTAKE["running"] holds job keys (peeak_key.label_of); without a title, any batch's."""
+    import peeak_key as K
+    return any(K.match(k, title, code) for k in _INTAKE["running"])
 
 
-def _set_prep(code, **kw):
-    if _live("preps", code, kw):
+def _set_prep(key, **kw):
+    """key: the job's Notion page (jkey). Preps saved before 2026-12-04 are keyed by the bare code (see _prep_of)."""
+    if _live("preps", key, kw):
         return dict(kw)
     with _STATE_LOCK:
         st = _state()
-        p = st.setdefault("preps", {}).setdefault(code, {})
+        p = st.setdefault("preps", {}).setdefault(key, {})
         p.update(kw)
         jsave(STATE, st)
         return p
 
 
+def _prep_code(k, v):
+    import peeak_key as K
+    return (v or {}).get("code") or K.code(k)
+
+
+def prep_of(preps, j):
+    """This job's prep row: under its Notion page (jkey), else an older one keyed by its code whose title (when it kept one)
+    is this job's batch."""
+    import peeak_key as K
+    p = preps.get(jkey(j))
+    if p is not None:
+        return p
+    old = {K.label_of(v.get("title"), k): v for k, v in preps.items() if K.code(k) and K.code(k) == str(k).upper()}
+    return K.find(old, j.get("title"), j.get("code"))
+
+
 def preps_view():
-    return [dict(v, code=k) for k, v in (_state().get("preps") or {}).items()]
+    """[{code, title, key, state, ...}]: one row per job (a prep keyed by its Notion page; older ones by the code)."""
+    return [dict(v, key=k, code=_prep_code(k, v)) for k, v in (_state().get("preps") or {}).items()]
 
 
 def _batch_folder(code, title):
     """The job's own folder, "<Batch NN>_<code>", when it exists; codes repeat across batches, so never another batch's."""
     m = re.match(r"\s*(Batch\s*\d+)_", str(title or ""), re.I)
     if not m:
-        return _job_dir(code)
+        return _job_dir(code, title)
     d = _paths().job_folder(m.group(1), code)
     return d if os.path.isdir(d) else None
 
@@ -3635,19 +3896,24 @@ def intake_candidates(jobs, builds, now_t=None):
     """New clip jobs to prep now: kind new, not AI (flag or the word AI in the title), not started or claimed, not prepped or
     prepping, and not tried in the last INTAKE_RETRY_S (at most INTAKE_TRIES times). Oldest first."""
     now_t = now_t or time.time()
-    started = {b.get("code") for b in builds if b.get("state") in ("queued", "working", "done", "failed")}
+    # builds by the job's Notion page (jkey), never by the code: Batch 48's CR-036 built doesn't skip Batch 44's prep
+    import peeak_key as K
+    on = [b for b in builds if b.get("state") in ("queued", "working", "done", "failed")]
+    started = {b.get("key") or jkey(b) for b in on} - {None}
+    loose = [_label(b.get("title"), b.get("code")) for b in on if not (b.get("key") or jkey(b))]   # a row with no page: by name
     preps = _state().get("preps") or {}
     out = []
     for j in sorted(jobs, key=lambda j: j.get("created") or ""):
         code = j.get("code")
         if not code or not _is_new(j) or j.get("ai") or AI_TITLE.search(str(j.get("title") or "")):
             continue
-        if code in started or claimed(code) or _intake_running(code):
+        if (jkey(j) in started or any(K.match(lb, j.get("title"), code) for lb in loose) or claimed(code)
+                or _intake_running(code, j.get("title"))):
             continue
         d = _batch_folder(code, j.get("title"))
-        if d and (os.path.isfile(os.path.join(d, "_analysis", "PREP.md")) or prepping(code)):
+        if d and (os.path.isfile(os.path.join(d, "_analysis", "PREP.md")) or prepping(code, j.get("title"))):
             continue
-        p = preps.get(code) or {}
+        p = prep_of(preps, j) or {}
         if p.get("state") == "done":
             continue
         if p.get("state") == "failed" and (now_t - float(p.get("ended_t") or 0) < INTAKE_RETRY_S or int(p.get("tries") or 0) >= INTAKE_TRIES):
@@ -3660,9 +3926,9 @@ def intake_tick():
     """Start a prep worker for each new clip job, up to prep_max at once (1 while builds fill every worker slot, so a laptop
     keeps its builds fast). Never while paused, on a usage limit, or with under 20 GB free on C:."""
     s = settings()
-    for code, p in _left_working("preps"):     # first: a dead prep's marker blocks that job's Start (review 2026-11-25)
-        _set_prep(code, state="failed", ended=now(), ended_t=time.time(), step="Stopped: peeak. closed during the prep")
-        _drop_marker(code, p.get("title"))
+    for key, p in _left_working("preps"):      # first: a dead prep's marker blocks that job's Start (review 2026-11-25)
+        _set_prep(key, state="failed", ended=now(), ended_t=time.time(), step="Stopped: peeak. closed during the prep")
+        _drop_marker(_prep_code(key, p), p.get("title"))
     if s.get("paused") or not s.get("auto_prep"):
         return
     import peeak_worker as W
@@ -3680,16 +3946,16 @@ def intake_tick():
         if time.time() - _RT.get("last_intake", 0) < 20:
             return                         # one start per 20 s: downloads don't all begin in the same second
         _RT["last_intake"] = time.time()
-        code = j["code"]
-        _INTAKE["running"].add(code)
-        tries = int(((_state().get("preps") or {}).get(code) or {}).get("tries") or 0) + 1
-        _set_prep(code, state="working", title=j.get("title"), started=now(), started_t=time.time(), pid=os.getpid(), boot=BOOT, tries=tries,
-                  step="Downloading the footage")
+        code, key = j["code"], jkey(j)
+        _INTAKE["running"].add(_label(j.get("title"), code))
+        tries = int((prep_of(_state().get("preps") or {}, j) or {}).get("tries") or 0) + 1
+        _set_prep(key, code=code, state="working", title=j.get("title"), started=now(), started_t=time.time(), pid=os.getpid(), boot=BOOT,
+                  tries=tries, step="Downloading the footage")
         _th.Thread(target=_run_intake, args=(j,), name=f"prep-{code}", daemon=True).start()
 
 
 def _run_intake(j, run=None):
-    code, title = j.get("code"), j.get("title")
+    code, title, key = j.get("code"), j.get("title"), jkey(j)
     try:
         if run is None:
             import peeak_worker as W
@@ -3701,7 +3967,7 @@ def _run_intake(j, run=None):
                 for c in (ev.get("message") or {}).get("content") or []:
                     if c.get("type") == "tool_use":
                         inp = c.get("input") or {}
-                        _set_prep(code, step=f"{c.get('name')}: {str(inp.get('description') or inp.get('command') or inp.get('file_path') or '')[:120]}")
+                        _set_prep(key, step=f"{c.get('name')}: {str(inp.get('description') or inp.get('command') or inp.get('file_path') or '')[:120]}")
         hint = f"on this PC: {_job_path(code, title)}, whatever BETA 0.05's folder.work says"
         res = run(INTAKE_PROMPT.format(code=code, title=title, url=j.get("url"), port=_port(), folder_hint=hint),
                   what="prep", job=code, model="sonnet", timeout=3 * 3600, on_line=on, extra=["--permission-mode", "auto"], finish="PREP_RESULT")
@@ -3715,12 +3981,12 @@ def _run_intake(j, run=None):
         d = _batch_folder(code, title)
         ok = bool(d and os.path.isfile(os.path.join(d, "_analysis", "PREP.md")))     # the file is the proof, not the line
         if res.get("limited"):
-            _set_prep(code, state="failed", ended=now(), ended_t=time.time() - INTAKE_RETRY_S + 600, tries=0,
+            _set_prep(key, state="failed", ended=now(), ended_t=time.time() - INTAKE_RETRY_S + 600, tries=0,
                       step="Paused: Claude's usage limit is reached; the prep tries again later")
             return
         q = (out or {}).get("questions")
         why = (out or {}).get("error") or res.get("error") or "no PREP.md"
-        _set_prep(code, state="done" if ok else "failed", ended=now(), ended_t=time.time(), folder=d, result=out,
+        _set_prep(key, state="done" if ok else "failed", ended=now(), ended_t=time.time(), folder=d, result=out,
                   step=("Prepped: Start begins at the edit" + (f" · {q} question(s) in PREP.md" if q else "")) if ok
                   else f"Prep stopped: {why}"[:200])
         _mem(code, "build", ("Prepped (every file downloaded, takes checked, transcripts, B-roll options"
@@ -3729,10 +3995,10 @@ def _run_intake(j, run=None):
             _ping(f"{code} is prepped", "Every file is downloaded and prepped: press Start and the build begins at the edit."
                   + (f" {q} question(s) wait in PREP.md." if q else ""), "info")
     except Exception as e:
-        _set_prep(code, state="failed", ended=now(), ended_t=time.time(), step=f"Didn't run: {e}"[:200])
+        _set_prep(key, state="failed", ended=now(), ended_t=time.time(), step=f"Didn't run: {e}"[:200])
     finally:
         _drop_marker(code, title)
-        _INTAKE["running"].discard(code)
+        _INTAKE["running"].discard(_label(title, code))
 
 
 def _drop_marker(code, title):
@@ -3785,7 +4051,7 @@ def _revisions_tick(t=None):
     for r in (st.get("revisions") or {}).values():
         if r.get("state") in ("waiting", "ready") and not r.get("engine") and handles(r.get("code"), bool(r.get("ai"))):
             r["engine"], ch = True, True       # switched on while it waited: the engine takes this round now
-            claim(r.get("code"), "In Revision: the engine fixes this round", owner="revision")
+            claim(r.get("code"), "In Revision: the engine fixes this round", owner="revision", title=r.get("title"))
         if r.get("state") == "waiting" and r.get("read_at") and t - float(r.get("last_change") or t) >= wait:
             r["state"], ch = "ready", True
     if ch:

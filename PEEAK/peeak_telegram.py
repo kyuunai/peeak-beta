@@ -153,7 +153,12 @@ def _deliver_once(c, qid, q, answer):
         if qid in _DELIVERING:
             return
         _DELIVERING.add(qid)
-    threading.Thread(target=_deliver, args=(c, qid, q, answer), daemon=True).start()
+    try:
+        threading.Thread(target=_deliver, args=(c, qid, q, answer), daemon=True).start()
+    except BaseException:                                # no thread, no delivery: the question can be answered again
+        with _QLOCK:
+            _DELIVERING.discard(qid)
+        raise
 LISTEN_NAME = "peeak-telegram-listen"
 
 
@@ -234,16 +239,23 @@ def _reply(c, text, reply_to=None, rows=None):
 def _deliver(c, qid, q, answer):
     """Hand the answer to the engine (or the Setup test), then tell the phone what happened."""
     import importlib, sys
-    if q.get("kind") == "test":
-        res = {"ok": True}
-    else:
-        eng = sys.modules.get("peeak_engine") or importlib.import_module("peeak_engine")
-        res = eng.answer(q["kind"], q["key"], answer, src="telegram")
-    with _QLOCK:
-        d = _q()
-        if qid in d["qs"]:
-            d["qs"][qid].update(open=False, answer=answer)
-        _qsave(d)
+    recorded = False
+    try:
+        if q.get("kind") == "test":
+            res = {"ok": True}
+        else:
+            eng = sys.modules.get("peeak_engine") or importlib.import_module("peeak_engine")
+            res = eng.answer(q["kind"], q["key"], answer, src="telegram")
+        with _QLOCK:
+            d = _q()
+            if qid in d["qs"]:
+                d["qs"][qid].update(open=False, answer=answer)
+            _qsave(d)
+        recorded = True
+    finally:
+        if not recorded:                                 # it failed on the way: not "on its way" forever, a new tap tries again
+            with _QLOCK:
+                _DELIVERING.discard(qid)
     try:
         _call(c["token"], "editMessageText", {"chat_id": c["chat_id"], "message_id": q["msg"],
                                               "text": f"{'✅' if res.get('ok') else '⚠'} {q.get('code') or ''}: {q['question'][:900]}\n\nYour answer: {answer[:300]}"})

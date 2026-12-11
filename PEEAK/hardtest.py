@@ -8,7 +8,7 @@ from urllib.parse import quote
 PEEAK = os.path.dirname(os.path.abspath(__file__))
 PREV = os.path.join(PEEAK, "previews")
 BASE = "http://127.0.0.1:8765"
-REAL = "Batch 42_CR-051 Callum v1"          # a project that stays in the list (In Review); was CR-052 until it was archived
+REAL = "Batch 42_CR-051 a strategist v1"          # a project that stays in the list (In Review); was CR-052 until it was archived
 TEST = "ZZ Hardtest_CR-997 v1"
 FLOOD = "ZZ Flood_CR-998 v1"
 FAIL, LOG = [], []
@@ -76,7 +76,7 @@ check("before/after: the previous render's project", s == 200, f"{s} {b[:80]!r}"
 
 # ---------- 2. hostile GETs: never a file from outside previews, never a server error ----------
 evil = ["..", "../..", "..\\..\\peeak_app.py", "../../review_server.py", "C:\\Windows\\win.ini", "\\\\?\\C:\\Windows\\win.ini",
-        "%2e%2e%2f%2e%2e%2freview_server.py", "", ".", "x" * 3000, "Batch 42_CR-052 Callum v1/../../review_server.py", "nul", "con"]
+        "%2e%2e%2f%2e%2e%2freview_server.py", "", ".", "x" * 3000, "Batch 42_CR-052 a strategist v1/../../review_server.py", "nul", "con"]
 for e in evil:
     for g in (f"/api/project?name={quote(e)}", f"/api/markers?name={quote(e)}", f"/api/wave?name={quote(e)}&timeline=H1",
               f"/media/{quote(e)}/H1.mp4", f"/media/{P}/{quote('../../' + REAL + '/H1.mp4')}", f"/sprite/{quote(e)}/sprite_H1.jpg",

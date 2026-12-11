@@ -27,14 +27,23 @@ usage (python -I -X utf8 tools\job_tab.py ...):
   release <code>                                         the job's tab, when that work stops or is handed over
   active                                                 running job tabs now: {"count", "codes", "max_jobs"}
   find    <code>                                         the newest start_job request file for that job code
+What peeak.'s Jobs tab reads for a job tab with no Start request (peeak_record.decide, 2026-12-05 CR-056): the claim
+above (Working on), then at the hand-over notify.py "Job ready · <code> ..." --job <code> --project "<preview>" (and for an
+AI ad POST /api/ai/finished {"key": "<code>", "title": "<Batch NN_code ...>"}): Ready to review. release after those,
+never instead of them.
 Writes only PEEAK\requests\*.json, and for claim/release PEEAK\engine\claims\<code>.json (Python, UTF-8, no BOM). One maker
 per job (CR-108, 2026-11-28: the tab and peeak.'s video run each made the whole job, about $45 twice).
 """
 import glob, json, os, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REQ = os.path.join(ROOT, "PEEAK", "requests")
-CLAIMS = os.path.join(ROOT, "PEEAK", "engine", "claims")
+sys.path.insert(0, os.path.join(ROOT, "PEEAK"))
+import peeak_where  # noqa: E402
+# the running peeak.'s folder, not the copy this tool sits in (2026-12-05: a claim made through BETA-01\tools went to
+# BETA-01\PEEAK while the installed peeak. ran and read its own; peeak_where.py)
+PEEAK = peeak_where.home(os.path.join(ROOT, "PEEAK"))
+REQ = os.path.join(PEEAK, "requests")
+CLAIMS = os.path.join(PEEAK, "engine", "claims")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 STALE_H = 48                   # a "running" tab older than this with no update is not counted (a tab that died)
 

@@ -15,7 +15,7 @@ A signed-in GitHub CLI (gh) is only the fallback (a private repo). No token is e
 State: %APPDATA%\peeak\update.json. Tests: PEEAK_UPDATE_TEST_DIR = a folder with release.json (the API's shape, each asset with
 a "path") stands in for GitHub.
 """
-import hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
+import hashlib, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
 
 REPO = "kyuunai/peeak-beta"   # shared copy: keep (the updater looks here: the public repo of the kit's releases)
 API = "https://api.github.com"
@@ -28,6 +28,7 @@ STATE_FILE = os.path.join(CONF_DIR, "update.json")
 DL_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or CONF_DIR, "peeak", "updates")
 NOWIN = 0x08000000
 TEST_DIR = os.environ.get("PEEAK_UPDATE_TEST_DIR")
+_DL = globals().get("_DL") or threading.Lock()   # one download at a time (the Download button and the update loop shared one .part)
 
 
 def vt(s):
@@ -47,11 +48,24 @@ def load():
 
 
 def save(st):
-    os.makedirs(CONF_DIR, exist_ok=True)
-    tmp = f"{STATE_FILE}.{os.getpid()}.{os.urandom(4).hex()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(st, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, STATE_FILE)
+    """The whole state, as given (one writer's own copy). This module changes the file through _change() instead."""
+    import peeak_store
+    with peeak_store.locked(STATE_FILE):
+        peeak_store.save(STATE_FILE, st)
+    return st
+
+
+def _change(**kw):
+    """update.json read again just before the save, under its lock (peeak_store.edit), with kw set (a value None: that key
+    goes). A download or a check takes minutes; saving the copy loaded before it put back what changed meanwhile (Auto-update
+    switched off came back on)."""
+    import peeak_store
+    with peeak_store.edit(STATE_FILE, {}) as st:
+        for k, v in kw.items():
+            if v is None:
+                st.pop(k, None)
+            else:
+                st[k] = v
     return st
 
 
@@ -63,10 +77,16 @@ def current(home):
         return "0"
 
 
+def test_copy():
+    """A test / scratch copy (peeak_profile.py): it never updates itself. The real release's installer carries the real AppId,
+    so running it over a test copy would move the real install's uninstall entry and shortcuts onto the test folder."""
+    return bool(os.environ.get("PEEAK_PROFILE", "").strip())
+
+
 def installed_copy(home):
-    """True in an installed copy: frozen, running <home>\\app\\peeak.exe."""
+    """True in an installed copy of the real peeak.: frozen, running <home>\\app\\peeak.exe, not a test profile."""
     exe = os.path.join(home, "app", "peeak.exe")
-    return bool(getattr(sys, "frozen", False)) and os.path.isfile(exe) and \
+    return bool(getattr(sys, "frozen", False)) and os.path.isfile(exe) and not test_copy() and \
         os.path.normcase(os.path.abspath(sys.executable)) == os.path.normcase(os.path.abspath(exe))
 
 
@@ -154,26 +174,28 @@ def check(home, force=False):
     st = load()
     if not force and time.time() - float(st.get("checked_at") or 0) < CHECK_EVERY_S and st.get("state") in ("current", "available", "ready"):
         return status(home, st)                       # sign-in and errors are looked at again each round (every 30 min)
-    st["checked_at"], st["checked"] = time.time(), now_s()
+    checked = {"checked_at": time.time(), "checked": now_s()}
     rel, bad = _release()
     if bad or not rel:
-        st.update(state=bad[0] if bad else "error", message=bad[1] if bad else "no release from the kit's owner has a peeak installer")
-        return status(home, save(st))
+        return status(home, _change(**checked, state=bad[0] if bad else "error",
+                                    message=bad[1] if bad else "no release from the kit's owner has a peeak installer"))
     asset = next((a for a in rel.get("assets") or [] if ASSET_RE.match(a.get("name") or "")), None)
     if not asset:
-        st.update(state="error", message=f"the latest release ({rel.get('tag_name')}) has no peeak installer")
-        return status(home, save(st))
+        return status(home, _change(**checked, state="error", message=f"the latest release ({rel.get('tag_name')}) has no peeak installer"))
     ver = ASSET_RE.match(asset["name"]).group(1)
-    st["latest"] = {"version": ver, "tag": rel.get("tag_name"), "title": rel.get("name"), "url": rel.get("html_url"),
-                    "published": rel.get("published_at"), "notes": (rel.get("body") or "")[:6000],
-                    "asset": {k: asset.get(k) for k in ("name", "size", "digest", "path", "browser_download_url")}}
-    rd = st.get("ready") or {}
+    latest = {"version": ver, "tag": rel.get("tag_name"), "title": rel.get("name"), "url": rel.get("html_url"),
+              "published": rel.get("published_at"), "notes": (rel.get("body") or "")[:6000],
+              "asset": {k: asset.get(k) for k in ("name", "size", "digest", "path", "browser_download_url")}}
     newer = vt(ver) > vt(current(home))
-    st["state"] = ("ready" if rd.get("version") == ver and os.path.isfile(rd.get("path") or "") else "available") if newer else "current"
-    if not newer:
-        st.pop("ready", None)
-    st["message"] = ""
-    return status(home, save(st))
+    import peeak_store
+    with peeak_store.edit(STATE_FILE, {}) as st:          # read again now: the release read took a while
+        st.update(checked, latest=latest)
+        rd = st.get("ready") or {}
+        st["state"] = ("ready" if rd.get("version") == ver and os.path.isfile(rd.get("path") or "") else "available") if newer else "current"
+        if not newer:
+            st.pop("ready", None)
+        st["message"] = ""
+    return status(home, st)
 
 
 def _sha256(p):
@@ -185,6 +207,17 @@ def _sha256(p):
 
 
 def download(home):
+    """The newer installer into DL_DIR, checked. One at a time: a second ask while one runs (the Download button and the
+    update loop) gets the state with "already downloading" and starts nothing."""
+    if not _DL.acquire(blocking=False):
+        return status(home, dict(load(), state="downloading", message="already downloading the update"))
+    try:
+        return _download(home)
+    finally:
+        _DL.release()
+
+
+def _download(home):
     st = load()
     lt = st.get("latest") or {}
     a = lt.get("asset") or {}
@@ -193,8 +226,7 @@ def download(home):
     os.makedirs(DL_DIR, exist_ok=True)
     dest = os.path.join(DL_DIR, a["name"])
     if not (os.path.isfile(dest) and os.path.getsize(dest) == a.get("size")):
-        st.update(state="downloading", message=f"downloading {a['name']}")
-        save(st)
+        _change(state="downloading", message=f"downloading {a['name']}")
         try:
             if TEST_DIR or a.get("path"):
                 shutil.copyfile(a["path"], dest)
@@ -208,8 +240,7 @@ def download(home):
                     if code != 0:
                         raise RuntimeError((err or out).strip()[:300] or f"gh exited {code}")
         except Exception as e:
-            st.update(state="error", message=f"the download failed: {e}")
-            return status(home, save(st))
+            return status(home, _change(state="error", message=f"the download failed: {e}"))
     dg = str(a.get("digest") or "")        # no checksum from GitHub: never installed silently on its size alone
     try:
         bad = ("the download is incomplete (its size is wrong): it will be tried again" if a.get("size") and os.path.getsize(dest) != a["size"]
@@ -218,11 +249,9 @@ def download(home):
     except OSError as e:                    # an antivirus holds the file or took it (friends' bug report, 2026-12-01: stuck on "downloading")
         bad = f"the download couldn't be checked ({e.__class__.__name__}): it will be tried again"
     if bad:
-        st.update(state="error", message=bad)
         _drop(dest)
-        return status(home, save(st))
-    st.update(state="ready", message="", ready={"version": lt["version"], "path": dest, "at": now_s()})
-    return status(home, save(st))
+        return status(home, _change(state="error", message=bad))
+    return status(home, _change(state="ready", message="", ready={"version": lt["version"], "path": dest, "at": now_s()}))
 
 
 def _drop(p):
@@ -237,15 +266,15 @@ def install(home, quit_cb=None):
     """Run the downloaded installer silently over this kit and quit peeak.; the installer opens it again."""
     st = load()
     rd = st.get("ready") or {}
+    if test_copy():
+        return {"ok": False, "error": "a test copy never updates itself (it would take over the real install): build a new scratch installer"}
     if not installed_copy(home):
         return {"ok": False, "error": "this copy runs from source: only installed copies update themselves"}
     if not rd.get("path") or not os.path.isfile(rd["path"]) or vt(rd.get("version")) <= vt(current(home)):
         return {"ok": False, "error": "no newer update is downloaded"}
     kit = os.path.dirname(os.path.abspath(home))
     logf = os.path.join(DL_DIR, f"install_{rd['version']}.log")
-    st["attempt"] = {"version": rd["version"], "from": current(home), "at": time.time(), "log": logf}
-    st["state"] = "installing"
-    save(st)
+    _change(attempt={"version": rd["version"], "from": current(home), "at": time.time(), "log": logf}, state="installing")
     subprocess.Popen([rd["path"], "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/DIR={kit}", "/RELAUNCH=1", f"/LOG={logf}"],
                      close_fds=True, creationflags=0x00000008 | 0x00000200)          # detached, its own process group
     if quit_cb:
@@ -259,15 +288,14 @@ def after_start(home):
     at = st.get("attempt")
     if not at:
         return None
-    st.pop("attempt", None)
     if vt(current(home)) >= vt(at.get("version")):
-        st.update(state="current", message="", updated={"version": at["version"], "from": at.get("from"), "at": now_s()})
-        st.pop("ready", None)
-        save(st)
+        _change(attempt=None, ready=None, state="current", message="", updated={"version": at["version"], "from": at.get("from"), "at": now_s()})
         return ("updated", at["version"])
-    st.setdefault("failed", {})[at["version"]] = now_s()
-    st.update(state="error", message=f"the update to {at['version']} didn't install (log: {at.get('log')})")
-    save(st)
+    import peeak_store
+    with peeak_store.edit(STATE_FILE, {}) as st:
+        st.pop("attempt", None)
+        st.setdefault("failed", {})[at["version"]] = now_s()
+        st.update(state="error", message=f"the update to {at['version']} didn't install (log: {at.get('log')})")
     return ("failed", at["version"], at.get("log"))
 
 
@@ -286,9 +314,7 @@ def install_at_start(home):
 
 
 def set_auto(on):
-    st = load()
-    st["auto"] = bool(on)
-    return save(st)
+    return _change(auto=bool(on))
 
 
 def status(home, st=None):

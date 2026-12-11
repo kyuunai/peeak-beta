@@ -24,7 +24,17 @@ import argparse, glob, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # whisper_model.py; python -I leaves this folder off sys.path
 
 H = os.path.expanduser("~")
-EXPORTS = os.environ.get("MANLY_EXPORTS_DIR") or os.path.join(H, "Desktop", "MANLY WORKS", "FINAL EDITS")  # override only for tests
+def _exports():
+    """This PC's FINAL EDITS (peeak_paths, 2026-12-11: a friend's work folder can be anywhere), else Desktop\\MANLY WORKS's."""
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "PEEAK"))
+        import peeak_paths
+        return peeak_paths.exports_root()
+    except Exception:
+        return os.path.join(H, "Desktop", "MANLY WORKS", "FINAL EDITS")
+
+
+EXPORTS = os.environ.get("MANLY_EXPORTS_DIR") or _exports()  # the env var: tests only
 DRAFTS = os.path.join(os.environ.get("LOCALAPPDATA", ""), "CapCut", "User Data", "Projects", "com.lveditor.draft")
 FF = glob.glob(os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Packages", "Gyan.FFmpeg_*", "ffmpeg-*", "bin"))
 FFMPEG = os.path.join(FF[0], "ffmpeg.exe") if FF else "ffmpeg"

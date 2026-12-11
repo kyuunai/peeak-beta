@@ -17,9 +17,15 @@ The BETA-01 studio loop, for example:
   python PEEAK\notify.py "Revision ready · CR-019 v3" "2 Frame.io notes fixed, QA passed. Open peeak. to review." --level done --job CR-019 --project "Batch 41_CR-019 Creator I v3"
   python PEEAK\notify.py "Claude needs you · CR-019" "A choice is waiting in the BETA-01 tab." --level ask --job CR-019
 """
-import argparse, json, os, random, time
+import argparse, json, os, random, sys, time
 
-INBOX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "notify")
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)                 # python -I leaves the script's folder off sys.path
+import peeak_where  # noqa: E402
+
+# the inbox of the peeak. that runs, not of the copy this script sits in (2026-12-05: CR-102's "Job started", sent through
+# Desktop\BETA-01\PEEAK\notify.py, waited unread in that copy while the installed peeak. ran; peeak_where.py)
+INBOX = os.path.join(peeak_where.home(HERE), "notify")
 
 
 def main():
@@ -41,7 +47,7 @@ def main():
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(ev, f, ensure_ascii=False)
     os.replace(tmp, p)
-    print("peeak. notification queued:", os.path.basename(p))
+    print("peeak. notification queued:", os.path.basename(p), "in", INBOX)
 
 
 if __name__ == "__main__":

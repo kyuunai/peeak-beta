@@ -31,6 +31,9 @@ A Frame.io-style review page for CapCut projects, run on this PC only. It was ca
 - **One record per job:** `peeak_record.py` is the only place that decides a job's tab and phase (new, building,
   ready_to_review, in_review, in_revision, fixing, fixed, ready_for_upload, uploaded) and needs_you; `/api/job?code=` shows it.
   The tabs, the Review highlight and the cooking pot all read it (`attach()` for the list, `cooking_view()` for the pot).
+  A job worked in its own Claude tab with no Start request (a mother tab sent it) still moves on (2026-12-05, CR-056): its
+  tab claim puts it under Working on, a "ready" from the last 14 days (HANDOVER.json, a "Job ready" ping, `/api/ai/finished`)
+  makes it Ready to review while Notion still says Not started. CONTRACTS.md ▸ Job tabs has the signals.
 - **The agreements with the BETA-01 tools:** `CONTRACTS.md` (each shared file and call has one owner).
 - **The page:** `web\index.html` (layout), `web\app.css` (styles), and the code in 12 modules, `web\js\NN-<area>.js`
   (00-core, 01-sound, 02-notifications, 03-preview-demo, 04-player, 05-frameio, 06-jobs, 07-transport-keys, 08-debug,

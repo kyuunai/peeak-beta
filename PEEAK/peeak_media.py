@@ -23,7 +23,6 @@ CACHE = os.path.join(HERE, "cache")
 THUMBS, PROXIES = os.path.join(CACHE, "media_thumbs"), os.path.join(CACHE, "media_prev")
 INDEX = os.path.join(CACHE, "library_index.json")
 REQ_DIR = os.path.join(HERE, "requests")
-MANLY_CFG = os.path.join(os.path.expanduser("~"), ".claude", "manly-config.json")
 PICS_DIR = os.path.join(os.path.expanduser("~"), "Desktop", "pics.io stuff")
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
 IMAGE = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
@@ -188,9 +187,12 @@ def _key(p):
 
 def _ff(args, out, timeout=120):
     tmp = out + ".part" + os.path.splitext(out)[1]
-    with FF:
-        r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y"] + args + [tmp], capture_output=True, timeout=timeout, creationflags=NOWIN)
-    if r.returncode == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
+    try:
+        with FF:
+            r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y"] + args + [tmp], capture_output=True, timeout=timeout, creationflags=NOWIN)
+    except (OSError, subprocess.SubprocessError):       # ffmpeg hung past its timeout (or isn't there): no file, its .part goes
+        r = None
+    if r is not None and r.returncode == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
         os.replace(tmp, out)
         return True
     try:
@@ -265,7 +267,10 @@ def _py_check(py):
 
 def _py_status(py):
     """The last Python check, run in the background (friends' bug report, 2026-12-01: GET /api/setup waited for it, up to
-    2 x 90 s): again when it's 5 min old, or 30 s after a failure. Only a first check is waited for, at most PY_FIRST_WAIT_S."""
+    2 x 90 s): again when it's 5 min old, or 30 s after a failure. Only a first check is waited for, at most PY_FIRST_WAIT_S.
+    No Python found: nothing is run (2026-12-04: peeak.exe in its place started another copy of the app twice a minute)."""
+    if not py:
+        return False, _paths.python_missing()
     t = None
     with LOCK:
         res = _PY["res"] if _PY["py"] == py else None
@@ -309,8 +314,22 @@ def mother_row(lis, kind, what):
                   f"folder and type “{say}” (it takes this name)")
     else:
         detail = f"Not listening yet: in Claude, open your “{name}” tab in the kit folder and type “{say}”"
+    if not lis.get(kind):                  # 2026-12-11: friends read these as required; jobs build in peeak. without them
+        detail = "Optional (jobs build in peeak. without it) · " + detail
     return {"name": f"{what}: your “{name}” tab" if name else what, "ok": bool(lis.get(kind)), "need": False,
             "detail": detail, "tab": kind, "tab_name": name}
+
+
+def work_row():
+    """Setup ▸ Job folders (2026-12-11): where this PC's job folders go, made on the first start (peeak_paths.ensure_work);
+    the box changes it."""
+    try:
+        w = _paths.work_status()
+    except Exception as e:
+        w = {"path": "", "ok": False, "saved": False, "error": str(e)}
+    detail = (w["path"] + ("" if w["saved"] else " (the default)")) if w["ok"] else \
+        (f"{w['path']} isn't there: is its drive connected? Put another folder here" if w.get("path") else "Not set: put a folder here")
+    return {"name": "Job folders", "ok": bool(w["ok"]), "need": True, "detail": detail, "action": "workdir", "path": w.get("path") or ""}
 
 
 def setup_status(py, tools_dir, home, listeners):
@@ -336,6 +355,7 @@ def setup_status(py, tools_dir, home, listeners):
         {"name": "The brain and its tools (BETA-01)", "ok": bool(brain) and not miss, "need": True,
          "detail": (os.path.basename(brain) + " · tools ready") if brain and not miss else
                    ("No brain file the tools can read (tools\\brain_settings.py) in " + beta if not brain else "Missing in tools: " + ", ".join(miss))},
+        work_row(),
         {"name": "Media folders", "ok": bool(rs) and not gone and not empty, "need": False,
          "detail": ("Not found: " + " · ".join(gone)) if gone else ("No clips found in: " + " · ".join(empty)) if empty else
                    " · ".join(rs) if rs else "None yet: add one below"},

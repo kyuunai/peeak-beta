@@ -38,7 +38,10 @@ number. Uploaded jobs follow, newest first: by Uploaded Date (Content Pipeline h
 import json, os, re, sys, time
 
 H = os.path.expanduser("~")
-OUT = os.path.join(H, "Desktop", "BETA-01", "PEEAK", "jobs.json")
+_OWN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "PEEAK")
+sys.path.insert(0, _OWN)
+import peeak_where  # noqa: E402
+OUT = os.path.join(peeak_where.home(_OWN), "jobs.json")   # the running peeak.'s list, not always BETA-01's (2026-12-05)
 CFG = os.path.join(H, ".claude", "manly-config.json")
 WATCH = os.path.join(H, ".claude", "manly-job-watch.json")
 BOARDS = ("Creator Program Pipeline", "Content Pipeline")
@@ -50,8 +53,33 @@ STAMP = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
 
 
 def jload(p):
-    with open(p, encoding="utf-8-sig") as f:
-        return json.load(f)
+    """A file being swapped in by peeak. can't be opened for a moment (Windows): read again for ~2 s before giving up."""
+    for i in range(40):
+        try:
+            with open(p, encoding="utf-8-sig") as f:
+                return json.load(f)
+        except PermissionError:
+            if i == 39:
+                raise
+            time.sleep(0.05)
+
+
+def lock_out():
+    """peeak.'s lock on jobs.json (peeak_store.py in PEEAK: "jobs.json.lock", one byte held with msvcrt.locking), so this write
+    and peeak.'s own don't cross (2026-12-04). Held until this program ends; after 10 s without it, it goes ahead."""
+    try:
+        import msvcrt
+        f = open(OUT + ".lock", "a+b")
+    except (ImportError, OSError):
+        return None
+    for _ in range(200):
+        try:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            return f
+        except OSError:
+            time.sleep(0.05)
+    return f
 
 
 def val(r, *keys):
@@ -148,8 +176,10 @@ def old_uploads(ed):
     """The uploaded jobs of the current list, for a Refresh that re-reads only the live stages."""
     try:
         d = jload(OUT)
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):
         return []
+    except OSError as e:     # still busy: stop rather than write a list without the uploads (2026-12-04: they were dropped)
+        sys.exit(f"jobs.json is busy ({e}): nothing written, run it again")
     if d.get("source") != "claude" or (d.get("editor") or {}).get("id") != ed["id"]:
         return []
     return [j for j in d.get("jobs") or [] if j.get("kind") == "uploaded"]
@@ -162,6 +192,7 @@ def main():
     if not specs:
         sys.exit(__doc__)
     ed = editor()
+    held = None if check else lock_out()                 # noqa: F841 (kept open: the lock lasts until the program ends)
     carried = old_uploads(ed) if "--keep-uploaded" in sys.argv else []
     jobs, seen, cut = [], set(), []
     for spec in specs:
@@ -203,7 +234,7 @@ def main():
         print(json.dumps(out, ensure_ascii=False, indent=1))
         print("(check only, nothing written) " + line)
         return
-    tmp = OUT + ".tmp"
+    tmp = f"{OUT}.{os.getpid()}.tmp"                     # this writer's own (a shared ".tmp" could be cut short by another)
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
     for i in range(40):                                  # peeak. may be reading it: retry the swap for up to 2 s

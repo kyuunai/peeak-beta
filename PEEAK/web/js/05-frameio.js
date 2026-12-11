@@ -86,8 +86,8 @@ function drawFrameio() {
       catch (err) { return toast("Couldn't add it: " + (err.message || err), 4000); }
       toast("In your notes now. Press Send to Claude when the round is ready.", 2800); return refresh();
     }
-    if (a === "dismiss") { await api("/api/decide", { project: projName, key: m.key, decision: "dismiss", reason: "", marker: m }); return refresh(); }
-    if (a === "undo") { await api("/api/decide", { project: projName, key: m.key, decision: "undo" }); return refresh(); }
+    if (a === "dismiss") { try { await api("/api/decide", { project: projName, key: m.key, decision: "dismiss", reason: "", marker: m }); } catch (err) { return toast("Couldn't dismiss it: " + err.message, 4000); } return refresh(); }
+    if (a === "undo") { try { await api("/api/decide", { project: projName, key: m.key, decision: "undo" }); } catch (err) { return toast("Couldn't undo it: " + err.message, 4000); } return refresh(); }
     openMarker(m, true);   // go to the moment, pick the clip under it, light its line on the tracks
   });
 }
@@ -145,18 +145,18 @@ function strKey(name) {   // this job in the notes: the start of its name ("Batc
   return c ? Object.keys(J).filter(k => codeOf(k) === c && (!b || !batch(k) || batch(k) === b)).sort((x, y) => num(y) - num(x))[0] || null : null;
 }
 let strJobsAsked = false;
-function strFromTitle(code, P) {   // a job not in the notes yet (no Frame.io upload so far): its strategist from its Notion name, whose last
+function strFromTitle(code, P, name) {   // a job not in the notes yet (no Frame.io upload so far): its strategist from its Notion name, whose last
   // part is the strategist ("…_Creator H_the editor_a strategist"; it matched all 17 jobs both sources know, 2026-11-21)
   const jobs = (HOME.list && HOME.list.jobs) || [];
   if (!jobs.length && !strJobsAsked) { strJobsAsked = true; api("/api/jobs/list").then(r => { if (!HOME.list) HOME.list = r; STR.html = ""; if (listMode === "strat") paintStrat(); }).catch(() => {}); }
-  const j = jobs.find(x => x.code === code), last = j ? String(j.title || "").replace(/[_\s]+$/, "").split("_").pop().trim() : "";
+  const j = jobs.find(x => x.code === code && jkPick([name || code], x.code, x.title).length), last = j ? String(j.title || "").replace(/[_\s]+$/, "").split("_").pop().trim() : "";
   const known = new Set(P.map(p => p.name).concat(...Object.values(STR.data.jobs || {}).map(x => String(x.strategists || "").split(/\s*,\s*/))).filter(Boolean));
   return last && known.has(last) ? { name: last, ai: !!j.ai } : null;
 }
 function strCards(name) {   // whose cards this job gets: its strategists; a job with none (Creator Program) gets its reviewers
   const D = STR.data, P = (D && D.profiles) || [], key = strKey(name), job = key ? D.jobs[key] : null;
   const prof = n => P.find(p => String(p.name || "").toLowerCase() === n.toLowerCase());
-  if (!job) { const c = codeOf(name || ""), t = D && c ? strFromTitle(c, P) : null;
+  if (!job) { const c = codeOf(name || ""), t = D && c ? strFromTitle(c, P, name) : null;
     return t ? { key: c, job: { strategists: t.name, ai: t.ai }, fromTitle: true, list: [{ name: t.name, p: prof(t.name) }] } : { key: null, list: [] }; }
   const names = String(job.strategists || "").split(/\s*,\s*/).filter(Boolean);
   if (names.length) return { key, job, list: names.map(n => ({ name: n, p: prof(n) })) };
@@ -370,4 +370,4 @@ async function sendNotes() {
   await refresh();
 }
 $("#sendbtn").onclick = sendNotes;
-$("#afbtn").onclick = async () => { P.autofix = await api("/api/autofix", { project: projName, on: !(P.autofix && P.autofix.on) }); drawAutofix(); toast(P.autofix.on ? "Auto-send on: notes go by themselves after your last one" : "Auto-send off: notes wait for Send to Claude", 3000); };
+$("#afbtn").onclick = async () => { if (!P) return; P.autofix = await api("/api/autofix", { project: projName, on: !(P.autofix && P.autofix.on) }); drawAutofix(); toast(P.autofix.on ? "Auto-send on: notes go by themselves after your last one" : "Auto-send off: notes wait for Send to Claude", 3000); };

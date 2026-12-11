@@ -12,7 +12,7 @@ most repeated first, so the editor and the strategist agent don't make the same 
 Kept in %APPDATA%\peeak\lessons.json (this PC's, like the standing answers); Setup ▸ What peeak. learned lists them and
 deletes a wrong one. Nothing is learned while peeak. is paused (the engine doesn't run rounds then).
 """
-import hashlib, json, os, re, threading, time
+import contextlib, hashlib, json, os, re, threading, time
 
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -64,12 +64,24 @@ def _read_or_keep(p):
 
 
 def load():
+    """For showing and for prompts: a file that can't be read gives no lessons (a change goes through _edit, never this)."""
     d = _read_or_keep(STORE)
     if isinstance(d, dict):
         d.setdefault("lessons", [])
         d.setdefault("learned", {})
         return d
     return {"lessons": [], "learned": {}}
+
+
+@contextlib.contextmanager
+def _edit():
+    """Read-change-save of the lessons: a strict read (busy = peeak_store.Busy, nothing saved; broken = the .bak), never
+    the empty list a failed read gives load() saved over the real file (review 2026-12-04)."""
+    import peeak_store
+    with _LOCK, peeak_store.edit(STORE, {"lessons": [], "learned": {}}) as d:
+        d.setdefault("lessons", [])
+        d.setdefault("learned", {})
+        yield d
 
 
 def save(d):
@@ -97,8 +109,7 @@ def add(new, job=None, strategist=None):
     """Keep the worker's lessons: [{lesson, category, evidence, strategist_only, same_as}]. A lesson with same_as (an id
     already kept) or the same words counts up instead of adding a copy. Returns how many were new."""
     added = 0
-    with _LOCK:
-        d = load()
+    with _edit() as d:
         by_id = {l["id"]: l for l in d["lessons"]}
         by_norm = {_norm(l.get("lesson")): l for l in d["lessons"]}
         for n in new or []:
@@ -123,7 +134,6 @@ def add(new, job=None, strategist=None):
             d["lessons"].append(l)
             by_id[l["id"]], by_norm[_norm(text)] = l, l
             added += 1
-        save(d)
     write_all()
     return added
 
@@ -152,12 +162,14 @@ def write_all():
 
 
 def delete(lid):
-    with _LOCK:
-        d = load()
-        n = len(d["lessons"])
-        d["lessons"] = [l for l in d["lessons"] if l.get("id") != lid]
-        save(d)
-        gone = n != len(d["lessons"])
+    import peeak_store
+    try:
+        with _edit() as d:
+            n = len(d["lessons"])
+            d["lessons"] = [l for l in d["lessons"] if l.get("id") != lid]
+            gone = n != len(d["lessons"])
+    except peeak_store.Busy:              # the file stayed locked: nothing deleted, nothing saved
+        return False
     write_all()
     return gone
 
@@ -269,10 +281,8 @@ def learn(key, code, title, strategist, result, run=None):
     if ls is None:
         return {"ok": False, "added": 0, "error": (res or {}).get("error") or "no LESSONS_RESULT line"}
     added = add(ls, job=code, strategist=strategist)
-    with _LOCK:
-        d = load()
+    with _edit() as d:
         d["learned"][key] = now()
-        save(d)
     return {"ok": True, "added": added, "seen": False}
 
 

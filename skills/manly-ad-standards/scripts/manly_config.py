@@ -65,11 +65,18 @@ def need_library():
 
 
 def capcut_running():
-    """True if CapCut is open (it rewrites its project list on exit, so builders refuse to run)."""
-    if IS_WIN:
-        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq CapCut.exe"], capture_output=True, text=True).stdout
-        return "CapCut.exe" in out
-    return subprocess.run(["pgrep", "-x", "CapCut"], capture_output=True).returncode == 0
+    """True if CapCut is open (it rewrites its project list on exit, so builders refuse to run). Asked twice, 30 s each;
+    when the system still can't tell, it counts as open (2026-12-05: a failed check used to crash or hang the builder)."""
+    cmd = ["tasklist", "/FI", "IMAGENAME eq CapCut.exe", "/NH"] if IS_WIN else ["pgrep", "-x", "CapCut"]
+    err = None
+    for _ in range(2):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            return "capcut.exe" in r.stdout.lower() if IS_WIN else r.returncode == 0
+        except (OSError, subprocess.SubprocessError) as e:
+            err = e
+    print(f"(could not tell whether CapCut is running: {type(err).__name__}: {err}; counted as open, to be safe)", file=sys.stderr)
+    return True
 
 
 def ui_font():

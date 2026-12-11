@@ -4,7 +4,7 @@ let P = null, projName = null, tl = null, rangeIn = null, rangeOut = null, lastR
 let listMode = "notes", noteFilter = "open", reviewFilter = "open", reviewSrc = "all";
 let MK = [], WV = null, WD = [], SET = null, PB = null, cmpName = "", CMP = null, wipeX = 0.5;
 let drawMode = false, tool = "pen", color = "#ff3b30", draft = [], drawing = null, selNote = null, selMk = null;
-let vw0 = 0, vw1 = 1, hits = [], CLIPS = [], ISS = {}, selClip = null, clipPlay = null, clipLoop = false;
+let vw0 = 0, vw1 = 1, hits = [], CLIPS = [], ISS = {}, selClip = null, clipPlay = null;
 let REFS = { files: [], links: [] }, refLinked = true, refOffset = 0, hearRef = false, refSeekByMe = false;
 let SPR = {}, hoverF = null, loopOn = false, shuttle = 0, revRaf = null, revT = 0, revLast = 0, cmpLabels = null;
 let lastStatus = null, doneShown = {}, editing = false, noteTl = "all";
@@ -142,4 +142,17 @@ function setCalm(on) { PAL.calm = on; savePal(); showPal(PAL.id); syncCalm(); if
 function syncCalm() { $("#calmval").textContent = PAL.calm === false ? "off" : PAL.id === "contrast" ? "on (not with High contrast)" : "on"; $("#calmbtn").classList.toggle("on", PAL.calm !== false); }
 $("#calmbtn").onclick = () => { setCalm(PAL.calm === false); toast(PAL.calm ? "Calm style on" : "Calm style off", 1300); };
 syncCalm();
-$("#now").addEventListener("click", e => { if (e.target.closest("h2")) { UI.nowOpen = !UI.nowOpen; saveUI(); update(); } });
+$("#now").addEventListener("click", e => { if (e.target.closest("h2")) { UI.nowOpen = !UI.nowOpen; saveUI(); update(); } });// One job key (peeak_key.py, 2026-12-04): a job is its batch AND its code, matched exactly. "CR-05" is never inside "CR-050",
+// and Batch 44's CR-036 is not Batch 48's (codes repeat across batches).
+const JK_CODE = /(?<![A-Za-z0-9])([A-Za-z]{1,3}-\d{1,5})(?!\d)/, JK_BATCH = /(?<![A-Za-z0-9])(Batch\s*\d+|[A-Z][a-z]{2}\d{2})\s*_\s*(?=[A-Za-z]{1,3}-\d)/i;
+function jkCode(t) { const m = JK_CODE.exec(String(t || "")); return m ? m[1].toUpperCase() : null; }
+function jkBatch(t) { const m = JK_BATCH.exec(String(t || "")); return m ? m[1].replace(/\s+/g, "").toLowerCase() : null; }
+function jkVer(n) { const m = /\bv(\d+)$/.exec(n || ""); return m ? +m[1] : 1; }
+// The names (preview projects) that are this job: same code, the title's batch when it has one; two batches and no title: none.
+function jkPick(names, code, title) {
+  const c = jkCode(code) || jkCode(title); if (!c) return [];
+  const hits = names.filter(n => jkCode(n) === c), b = jkBatch(title);
+  if (b) { const same = hits.filter(n => jkBatch(n) === b); return same.length ? same : hits.filter(n => jkBatch(n) === null); }
+  return new Set(hits.map(jkBatch).filter(Boolean)).size <= 1 ? hits : [];
+}
+function jkNewest(names, code, title) { return jkPick(names, code, title).sort((a, b) => jkVer(a) - jkVer(b)).pop(); }

@@ -212,6 +212,10 @@ def beat(busy=None):
                 time.sleep(0.05)
     except OSError:
         pass                                      # a missed beat only shows "not listening" for a few seconds
+    try:                                          # not swapped in: its .tmp goes (one a beat piled up beside the heartbeat)
+        os.remove(tmp)
+    except OSError:
+        pass
 
 
 def mark(project, note_id, status, reply=None):

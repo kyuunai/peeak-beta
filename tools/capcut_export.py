@@ -589,6 +589,16 @@ def export_hotkey():
         return "Ctrl+M"
 
 
+def start_capcut(exe):
+    """Start CapCut on its own, outside the run that asked for it (2026-12-04): peeak. runs Claude and its tools in a job
+    object that ends with the run (peeak_proc.py in PEEAK), and a CapCut started inside it closed when the run ended. It breaks
+    away from the job; where a job doesn't allow that, Explorer starts it (Explorer's children are in no run's job)."""
+    try:
+        subprocess.Popen([exe], close_fds=True, creationflags=0x01000000 | 0x00000008)   # breakaway from job | detached
+    except OSError:
+        subprocess.Popen(["explorer.exe", exe], close_fds=True)
+
+
 def capcut_exe():
     c = os.path.join(CAPCUT_DIR, "Apps", "CapCut.exe")
     if os.path.isfile(c):
@@ -803,7 +813,7 @@ def export(project_dir, tl_name, args, logf):
             res["error"] = "CapCut is not running and CapCut.exe wasn't found"
             return res
         log(f"  starting CapCut: {exe}")
-        subprocess.Popen([exe], close_fds=True)
+        start_capcut(exe)
         got = cc.wait(lambda: (lambda r: r if r[0] in ("home", "edit") else None)(cc.main_window()), 120, 2)
         if not got:
             res["error"] = "CapCut didn't show its home page within 2 minutes"
@@ -1118,7 +1128,7 @@ def assisted(project_dir, tl_name, args, logf):
         exe = capcut_exe()
         if exe:
             log(f"starting CapCut: {exe}")
-            subprocess.Popen([exe], close_fds=True)
+            start_capcut(exe)
     log(f"assisted export of {pname} / {tl_name} ({lengths[tl_name]:.2f} s) -> {dest['path']}")
     log(f"IN CAPCUT: open {pname}, click the {tl_name} tab, press Export ({export_hotkey()} or the Export button) and click "
         f"Export in CapCut's window. Any file name and folder are fine: peeak. finds the video, checks it and files it as "

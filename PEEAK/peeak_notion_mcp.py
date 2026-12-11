@@ -25,11 +25,19 @@ class NotConnected(RuntimeError):
 
 
 def _load():
+    """For showing (status()): {} when the file can't be read. Never for a read-change-save: that's _load_strict."""
     try:
         with open(STORE, encoding="utf-8") as f:
             return json.load(f) or {}
     except (OSError, ValueError):
         return {}
+
+
+def _load_strict():
+    """For a read-change-save under _LOCK: missing = {}, busy = peeak_store.Busy (so nothing is saved), broken = kept aside and
+    its backup used. A failed read never comes back as {} to be saved over client_id and the tokens (review 2026-12-04)."""
+    import peeak_store
+    return peeak_store.load_strict(STORE, {})
 
 
 def _save(d):
@@ -67,7 +75,7 @@ def status():
 def start(redirect):
     """Step 1: register peeak. (once per redirect address) and return Notion's consent page to open in the browser."""
     with _LOCK:
-        d = _load()
+        d = _load_strict()
         client_id = d.get("client_id") if d.get("redirect") == redirect else (d.get("next") or {}).get("client_id") \
             if (d.get("next") or {}).get("redirect") == redirect else None
         if not client_id:
@@ -98,7 +106,7 @@ def finish(code, state):
     if not p or time.time() - p["at"] > 900:
         raise RuntimeError("this sign-in link is old or wasn't started here: press Connect Notion again")
     with _LOCK:
-        d = _load()
+        d = _load_strict()
         cid = p.get("client_id") or d.get("client_id")
         st, _, txt = _http(BASE + "/token", {"grant_type": "authorization_code", "code": code, "redirect_uri": p["redirect"],
                                              "client_id": cid, "code_verifier": p["verifier"], "resource": MCP_URL}, form=True)
@@ -121,14 +129,14 @@ def _keep(d, tok):
 
 def disconnect():
     with _LOCK:
-        d = _load()
+        d = _load_strict()
         _save({k: v for k, v in d.items() if k in ("client_id", "redirect")})
         _SESSION["id"] = None
 
 
 def _token(force=False):
     with _LOCK:
-        d = _load()
+        d = _load_strict()
         if not d.get("access_token") and not d.get("refresh_token"):
             raise NotConnected("Notion isn't connected for peeak. (Setup ▸ Connect Notion)")
         if force or not d.get("access_token") or time.time() >= float(d.get("expires_at") or 0):
@@ -190,18 +198,31 @@ def call(name, arguments):
     try:
         return _call(name, arguments)
     except Exception as e:
-        with _LOCK:
-            d = _load()
-            d.update(last_error=f"{time.strftime('%Y-%m-%d %H:%M:%S')} {e}"[:800], failing_since=d.get("failing_since") or time.strftime("%Y-%m-%d %H:%M:%S"))
-            _save(d)
+        _note(last_error=f"{time.strftime('%Y-%m-%d %H:%M:%S')} {e}"[:800], failing_since=time.strftime("%Y-%m-%d %H:%M:%S"))
         raise
+
+
+def _note(**kw):
+    """Keep a call's outcome in the store (failing_since only when not failing already). A store that can't be read now
+    (busy) is left as it is: only a strict read is ever saved back."""
+    import peeak_store
+    with _LOCK:
+        try:
+            d = _load_strict()
+        except peeak_store.Busy:
+            return
+        if kw.get("failing_since") and d.get("failing_since"):
+            kw["failing_since"] = d["failing_since"]
+        d.update(kw)
+        _save(d)
 
 
 def _call(name, arguments):
     for attempt in range(2):
         tok = _token(force=attempt > 0)
         try:
-            _session(tok)
+            with _LOCK:                    # one initialize at a time: parallel query_view calls share the one session
+                _session(tok)
         except RuntimeError as e:
             if str(e) == "unauthorized" and attempt == 0:
                 continue
@@ -219,8 +240,7 @@ def _call(name, arguments):
         out = "".join(c.get("text", "") for c in res.get("content") or [] if isinstance(c, dict))
         if res.get("isError"):
             raise RuntimeError(f"Notion: {out[:600]}")
-        with _LOCK:
-            d = _load(); d.update(last_read=time.strftime("%Y-%m-%d %H:%M:%S"), last_error=None, failing_since=None); _save(d)
+        _note(last_read=time.strftime("%Y-%m-%d %H:%M:%S"), last_error=None, failing_since=None)
         return out
     raise RuntimeError("Notion's MCP server kept refusing peeak.'s sign-in")
 

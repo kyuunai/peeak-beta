@@ -66,7 +66,9 @@ def find_claude():
         return _EXE["path"]
     la = os.environ.get("LOCALAPPDATA", "")
     app = sorted(glob.glob(os.path.join(la, "Claude-Data", "*", "claude-code", "*", "*", "claude.exe")), key=_vkey, reverse=True)
-    exe = next((c for c in [shutil.which("claude.exe"), os.path.join(os.path.expanduser("~"), ".local", "bin", "claude.exe")] + app if _is_exe(c)), None)
+    real = os.environ.get("PEEAK_REAL_USERPROFILE")   # a test profile finds the program, not the sign-in; unset in a normal run
+    users = [os.path.expanduser("~")] + ([real] if real else [])   # (2026-12-04 audit: os.environ[...] raised KeyError there)
+    exe = next((c for c in [shutil.which("claude.exe")] + [os.path.join(u, ".local", "bin", "claude.exe") for u in users] + app if _is_exe(c)), None)
     shims = [shutil.which("claude.cmd"), os.environ.get("APPDATA") and os.path.join(os.environ["APPDATA"], "npm", "claude.cmd")]
     argv = [exe] if exe else next((a for a in (_npm_claude(s) for s in shims if s) if a), None)
     _EXE.update(path=argv[-1] if argv else None, argv=argv, at=time.time())
@@ -213,16 +215,11 @@ def run(prompt, what="work", job=None, cwd=None, model=None, tools=None, timeout
 def kill_tree(p):
     """Stop a run and everything it started (self-diagnosis 2026-11-25, fix #7). p.kill() stopped claude.exe alone: its
     Bash commands, renders and helpers ran on, still writing the project while the auto-retry started a second writer,
-    and since they hold the run's output pipe, the read loop could wait on them for good. taskkill /T needs the parent
-    alive to find its children, so it goes first; p.kill() is the fallback."""
-    try:
-        subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True, timeout=30, creationflags=NOWIN)
-    except Exception:
-        pass
-    try:
-        p.kill()
-    except Exception:
-        pass
+    and since they hold the run's output pipe, the read loop could wait on them for good. Since 2026-12-04 each run is in a
+    job object of its own (peeak_proc.py), which ends every process in it, at any depth, even once the run itself has ended;
+    a run started outside one falls back to taskkill /T."""
+    import peeak_proc
+    peeak_proc.kill(p)
 
 
 def running():
@@ -255,11 +252,15 @@ def _once(exe, args, what, job, cwd, timeout, on_line, env_extra=None):
     env = dict(os.environ, **FOREGROUND_ENV, **(env_extra or {}))
     if _CLOSING["on"]:
         return {"ok": False, "error": "peeak. is closing", "limited": False}
+    import peeak_proc
     try:
-        p = subprocess.Popen(argv, cwd=cwd or BETA, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        p = peeak_proc.popen(argv, cwd=cwd or BETA, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              creationflags=NOWIN, env=env)
     except Exception as e:
         return {"ok": False, "error": f"Couldn't start Claude: {e}", "limited": False}
+    # once Claude has ended, what it left running (a render, a Bash command) gets 20 s, then ends: it held the output pipe,
+    # and the read below waited on it for good (2026-12-04)
+    peeak_proc.reap(p, grace=20)
     with _WLOCK:
         WORKERS[wid] = {"what": what, "job": job, "started": t0, "pid": p.pid}
         _PROCS[wid] = p
@@ -300,6 +301,7 @@ def _once(exe, args, what, job, cwd, timeout, on_line, env_extra=None):
         p.wait()
     finally:
         killer.cancel()
+        peeak_proc.close(p)
         with _WLOCK:
             WORKERS.pop(wid, None)
             _PROCS.pop(wid, None)
