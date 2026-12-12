@@ -7,6 +7,13 @@ WHAT WAS TAKEN OUT OF THIS COPY
 - Claude's memory notes, the scheduled checks, watch files and the job notes from each job.
 So some steps (A1 intake, the new-job and Frame.io checks) describe a setup you'd need to point at your own boards and accounts.
 
+ON YOUR OWN PC (2026-12-12: these win over any path or drive named below)
+- The rules were written on the author's PC: the PHAT BOI drive, Z:\MANLY CONTENTS, D:\LAPTOP STORAGE, Desktop\OPTIMUM PRIDE and Desktop\MANLY WORKS are the author's. Never look for them or ask for them.
+- Job folders and exports: the folder in peeak.'s Setup ▸ Job folders (~/.claude/manly-config.json "work_dir"; by default Desktop\MANLY WORKS\GDRIVE CLIPS and FINAL EDITS, made on the first start).
+- B-roll library: the media folders in peeak.'s Setup (manly-config "library_dir"), else Pics.io. With neither, say so and ask; never stop a job for a missing drive.
+- AI jobs: PEEAK\AI_JOBS.md and the kit's AI videos folder.
+- Skip the daily 5 pm GitHub / PHAT BOI save (A0 step 9, PR-SAVE): its tools aren't in this kit. Your work is saved where you made it.
+
 FIRST RUN: YOUR EDITOR NAME (no text to edit)
 - In Claude Code, opened in this folder: on the first session Claude runs tools/set_editor.py --check, asks "What's your editor name on Notion?", finds you with the Notion connector, confirms, and saves it in ~/.claude/manly-config.json. Say "change editor" any time. Details: PR-INTAKE-00.
 - On claude.ai or the desktop app without the tools: Claude asks the same question and uses your answer for that chat.

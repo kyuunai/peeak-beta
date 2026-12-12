@@ -2,7 +2,7 @@
 
   python -X utf8 tools\\listen.py <video or audio> [--out DIR] [--win 5] [--no-stems]
 
-Writes into --out (default D:\\LAPTOP STORAGE\\listen\\<file name>):
+Writes into --out (default D:\\LAPTOP STORAGE\\listen\\<file name>, or %LOCALAPPDATA%\\peeak\\listen on a PC without it):
   report.md     overview, music timeline (level, mood, style, sound events) and every spoken line
                 with its emotion, pitch, contour, loudness and pace
   report.json   the same numbers
@@ -19,7 +19,9 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-DEF_ROOT = Path(r"D:\LAPTOP STORAGE\listen")
+AUTHOR_STORE = Path(r"D:\LAPTOP STORAGE")    # the author's big drive; a friend's PC doesn't have it (2026-12-12)
+DEF_ROOT = (AUTHOR_STORE / "listen") if AUTHOR_STORE.is_dir() else \
+    Path(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")) / "peeak" / "listen"
 
 MOODS = ["happy", "sad", "tense", "suspenseful", "romantic", "calm", "energetic", "epic",
          "playful", "melancholic", "scary", "hopeful", "angry", "mysterious", "triumphant", "dreamy"]
@@ -277,8 +279,8 @@ def main():
     device = "cuda" if torch.cuda.is_available() and not a.cpu else "cpu"
     src = Path(a.src)
     out = Path(a.out) if a.out else DEF_ROOT / src.stem[-60:]
-    if str(out).upper().startswith("C:") and "LAPTOP STORAGE" not in str(out).upper():
-        sys.exit("listen.py: write output on PHAT BOI (D:), not C:")
+    if AUTHOR_STORE.is_dir() and str(out).upper().startswith("C:") and "LAPTOP STORAGE" not in str(out).upper():
+        sys.exit("listen.py: write output on PHAT BOI (D:), not C:")   # only where that drive exists
     out.mkdir(parents=True, exist_ok=True)
     wav = out / "mix.wav"
     log("device", device, "->", out)
