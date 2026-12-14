@@ -95,19 +95,18 @@ try { (function () { var p = JSON.parse(localStorage.getItem("peeak.palette") ||
       </div>
     </div>
     <div class="ctl">
-      <button class="btn" id="play" aria-label="Play or pause" title="Play / pause (Space)">▶</button>
-      <button class="btn" id="back" title="One frame back (←)">−1f</button>
-      <button class="btn" id="fwd" title="One frame forward (→)">+1f</button>
+      <!-- the transport (cleaner player, 2026-12-14): play, the frame steps as one pair, the time over the length -->
+      <button class="btn playbtn" id="play" aria-label="Play or pause" title="Play / pause (Space)">▶</button>
+      <span class="fstep"><button class="btn" id="back" title="One frame back (←)">−1f</button><button class="btn" id="fwd" title="One frame forward (→)">+1f</button></span>
       <span id="tc">00:00:00:00</span>
       <span id="fr" class="muted"></span>
       <span id="shuttle" title="J / L shuttle: K or Space stops it"></span>
       <button class="btn" id="loopbtn" title="Loop the I–O range, else the picked clip, else the timeline (R)">⟲ Loop</button>
       <button class="btn" id="exportbtn" title="Export this timeline: you export it in CapCut, and peeak. checks it, names it for its hook and files it in the job's folder">⤓ Export</button>
-      <button class="btn primary" id="postbtn" title="Approve & post: export every hook that goes up (you press Export in CapCut, hook after hook), named <Notion name>_H1…, then the folder and your Frame.io project open so you can drag them in">✓ Approve & post</button>
       <span id="refbar"><button class="btn on" id="rlink" title="Linked: the reference plays and pauses with the cut. Click to set it free.">🔗 Ref linked</button><button class="btn" id="ralign" title="Line the reference's current moment up with the cut's current moment">Align ref here</button><button class="btn" id="rhear" title="Switch the sound between the cut and the reference">🔈 Hear ref</button><span id="rtime" class="muted"></span></span>
       <span class="grow"></span>
       <span id="range"></span>
-      <select id="rate" title="Speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>1.5</option><option>2</option></select>
+      <select id="rate" title="Speed" aria-label="Speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
     </div>
     <div id="split" title="Drag to trade picture size for track height · double-click resets"></div>
     <div id="lanes">
@@ -230,7 +229,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem("peeak.palette") ||
           <path d="M5.2 4.6 15.6 3.8c1.3-.1 1.6 0 2.4.6l3 2.1c.5.4.7.5.7.9v11.5c0 .7-.3 1.2-1.2 1.2l-12 .7c-.7 0-1-.1-1.4-.6l-2.4-3.1c-.4-.6-.6-1-.6-1.5V5.8c0-.6.3-1.1 1.1-1.2z"/>
           <path d="M9 9.2v7.6M9 9.2l6 7.6M15 8.6v8.2M7.8 9.2h2.4M13.8 8.6h2.4M7.8 16.8h2.4" stroke-linecap="round"/></svg></i><b>Notion</b><span id="hnotiontxt">Through Claude</span></button>
         <button class="htile" id="hsetup"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></i><b>Setup</b><span id="hsetuptxt">Media folders, checks</span></button>
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></i><b>Setup</b><span id="hsetuptxt">B-roll, checks</span></button>
         <button class="htile" id="hcustom"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.4-.5-.8-.5-1.3 0-.9.8-1.6 1.8-1.6H17a4 4 0 0 0 4-4c0-4.5-4-8.2-9-8.2z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="7.8" r="1"/></svg></i><b>Customize</b><span>Palette, the cooking pot</span></button>
       </div>

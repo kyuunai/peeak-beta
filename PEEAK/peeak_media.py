@@ -356,11 +356,11 @@ def setup_status(py, tools_dir, home, listeners):
          "detail": (os.path.basename(brain) + " · tools ready") if brain and not miss else
                    ("No brain file the tools can read (tools\\brain_settings.py) in " + beta if not brain else "Missing in tools: " + ", ".join(miss))},
         work_row(),
-        {"name": "Media folders", "ok": bool(rs) and not gone and not empty, "need": False,
+        {"name": "B-roll folders", "ok": bool(rs) and not gone and not empty, "need": False,
          "detail": ("Not found: " + " · ".join(gone)) if gone else ("No clips found in: " + " · ".join(empty)) if empty else
-                   " · ".join(rs) if rs else "None yet: add one below"},
-        {"name": "Pics.io key (for Get it)", "ok": os.path.isfile(os.path.join(os.path.expanduser("~"), "Desktop", "PICS API.txt")), "need": False,
-         "detail": "Desktop\\PICS API.txt" if os.path.isfile(os.path.join(os.path.expanduser("~"), "Desktop", "PICS API.txt")) else "Optional: without it, Claude fetches Pics.io clips for you"},
+                   " · ".join(rs) if rs else "None: B-roll comes from Pics.io (add a folder in B-roll above)"},
+        {"name": "Pics.io key (for Get it)", "ok": pics_key_set(), "need": False,
+         "detail": "Desktop\\PICS API.txt" if pics_key_set() else "Optional: without it, Claude fetches Pics.io clips for you"},
         # 2026-11-27: the two mother tabs, by the names in Setup ▸ Claude tabs; each opens every job of its type in the
         # job's own Claude tab (user: "peeak. will check if claude has that tab then start making jobs for them in that tab")
         mother_row(lis, "clip", "Claude for clip jobs"), mother_row(lis, "ai", "Claude for AI ads"),
@@ -379,6 +379,34 @@ def setup_status(py, tools_dir, home, listeners):
                       "roots": media}}
 
 
+# ---------- the Pics.io key (2026-12-14, user: "in the setup tab ... the pix.io key"): Setup saves it, never shows it ----------
+PICS_KEY = os.path.join(os.path.expanduser("~"), "Desktop", "PICS API.txt")   # where tools\picsio_get.py has always read it
+
+
+def pics_key_set():
+    return os.path.isfile(PICS_KEY)
+
+
+def save_pics_key(key):
+    """Write the key (atomic) or, empty, remove it. The answer only says whether one is saved: the key never goes back to
+    the page, the log or anywhere else."""
+    k = str(key or "").strip()
+    if k and (len(k) > 400 or any(c.isspace() for c in k)):
+        return {"ok": False, "error": "That doesn't look like a Pics.io key (one line, no spaces)"}
+    if not k:
+        try:
+            os.remove(PICS_KEY)
+        except FileNotFoundError:
+            pass
+        return {"ok": True, "set": False}
+    os.makedirs(os.path.dirname(PICS_KEY), exist_ok=True)
+    tmp = PICS_KEY + f".{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(k)
+    os.replace(tmp, PICS_KEY)
+    return {"ok": True, "set": True}
+
+
 # ---------- Pics.io: "Get it" ----------
 def picsio_get(run_tool, tools_dir, asset_id):
     if not re.fullmatch(r"[0-9a-f]{24}", asset_id or ""):
@@ -386,7 +414,7 @@ def picsio_get(run_tool, tools_dir, asset_id):
     tool = os.path.join(tools_dir, "picsio_get.py")
     if not os.path.isfile(tool):                        # the shared kit leaves it out: say so instead of a bare run error
         return {"ok": False, "error": "this kit has no tools\\picsio_get.py, so peeak. can't fetch Pics.io clips here yet: ask Claude to get it instead"}
-    if not os.path.isfile(os.path.join(os.path.expanduser("~"), "Desktop", "PICS API.txt")):
+    if not pics_key_set():
         return {"ok": False, "error": "No Pics.io key on this PC (Desktop\\PICS API.txt): ask Claude to get it instead"}
     code, out, _ = run_tool([tool, asset_id], timeout=900)
     line = next((l for l in reversed((out or "").splitlines()) if l.startswith("FILE ")), None)

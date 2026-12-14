@@ -195,9 +195,13 @@ def _text(p):
     return None
 
 
+REVIEW_KINDS = ("lead_review", "strat_review")   # the two review tabs (2026-12-14)
+
+
 def _classify(stage, status):
-    """The start screen's tabs: new (Not started), doing (being worked on), review (In Review), revision, upload (Ready
-    for Upload), uploaded."""
+    """The start screen's tabs: new (Not started), doing (being worked on, Pending too), lead_review (Lead Editor Review),
+    strat_review (Strategist Review; the old "In Review" too), revision, upload (Ready for Upload), uploaded. 2026-12-14: Notion
+    replaced "In Review" with the two review statuses."""
     s, st = (stage or "").lower(), (status or "").lower()
     if s in SKIP_STAGES:
         return None
@@ -207,8 +211,10 @@ def _classify(stage, status):
         return "upload"            # before the done words: a Ready for Upload job's status often says "Done"
     if any(w in s for w in DONE_WORDS) or any(w in st for w in DONE_WORDS):
         return "uploaded"          # user, 2026-11-20: uploaded jobs show in the menu too (their own tab)
-    if "in review" in st or "in review" in s:
-        return "review"            # user, 2026-11-20: "add an 'In Review' tab"
+    if "lead editor review" in st or "lead editor review" in s:
+        return "lead_review"
+    if "strategist review" in st or "strategist review" in s or "in review" in st or "in review" in s:
+        return "strat_review"      # user, 2026-11-20: "add an 'In Review' tab"; 2026-12-14: Strategist Review
     # (friends' bug report, 2026-12-01: a Final QA job whose Status went back to "Not started" was built again as new)
     return "new" if "not started" in st and not any(f in s for f in FINISHED_STAGES) else "doing"
 
@@ -548,7 +554,7 @@ def jobs(refresh_live=True):
             # The tab follows Notion's Status (user 2026-11-22: revisions start only when Status is "In Revision").
             # Frame.io comments move a row under Revisions only when Notion gave no Status (the old watch list), because
             # uploads no longer carry a version and the "newest version" can't be told from the names.
-            if f["comments"] and j.get("kind") in ("doing", "review") and not j.get("status"):
+            if f["comments"] and j.get("kind") in ("doing",) + REVIEW_KINDS and not j.get("status"):
                 j["kind"] = "revision"
     return out
 

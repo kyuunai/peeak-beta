@@ -63,7 +63,7 @@ def _lib():
     try:                        # this PC's library_dir (friends' bug report, 2026-12-01: Z:\ was the author's drive)
         sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "PEEAK"))
         import peeak_paths
-        d = peeak_paths.library_dir()
+        d = (peeak_paths.library_roots() or [None])[0]     # library_dir, else Setup ▸ B-roll's folders (2026-12-14)
         if d:
             return d.replace("\\", "/").rstrip("/") + "/"
     except Exception:
@@ -779,7 +779,9 @@ if STYLE == "inspo":
             _st = _it.get("style", "caption_whitebox")
             _tm = cc_mat(_st, _it["text"], _it.get("size"))
             _TL = _RR.text_layout(_tm, OW, OH)
-            _bx = _TL["boxes"]
+            # CR-105 (2026-12-14): a preset with no background box (caption_system9) has no boxes; its picture is the text,
+            # so "edge" places the picture's own edge (left-aligned post lines) instead of being ignored
+            _bx = _TL["boxes"] or [(0, 0, _TL["img_w"], _TL["img_h"])]
             _by0 = _bx[0][1] if _bx else 0
             _by1 = max(b[3] for b in _bx) if _bx else _TL["img_h"]
             _top = int(_it["top"])

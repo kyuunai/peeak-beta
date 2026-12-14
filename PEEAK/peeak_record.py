@@ -5,7 +5,7 @@ together from different files (Notion's Status, Start requests, the engine's bui
 history), and they could disagree (CR-003 lit "Ready to review" from a stale ping). Now context() reads every source once
 and decide() turns them into one record per job:
 
-    phase   new | building | ready_to_review | in_review | in_revision | fixing | fixed | ready_for_upload | uploaded
+    phase   new | building | ready_to_review | lead_review | strat_review | in_revision | fixing | fixed | ready_for_upload | uploaded
     tab     the start screen tab it belongs to: new | doing | review | revision | upload | uploaded
     needs_you   the reason, when a build or a fix stopped and waits for the user (else None)
     ready   {"at", "project", "what"} when it's done and waiting for the user's review (the Review button lights up)
@@ -28,7 +28,8 @@ READY_NEW_DAYS = 14               # a "ready" this recent moves a job Notion sti
 TAB_CLAIM_H = 12                  # a tab's claim counts this long after it was made or renewed (as peeak_ai.TAB_CLAIM_H)
 START_PING_DAYS = 3               # a tab's "Job started" ping keeps a Not started job under Working on this long (as Start)
 READY_RX = re.compile(r"^(job|revision|fix) ready", re.I)
-TAB_OF = {"new": "new", "building": "doing", "ready_to_review": "doing", "in_review": "review", "in_revision": "revision",
+TAB_OF = {"new": "new", "building": "doing", "ready_to_review": "doing", "in_review": "strat_review", "lead_review": "lead_review",
+          "strat_review": "strat_review", "in_revision": "revision",
           "fixing": "revision", "fixed": "revision", "ready_for_upload": "upload", "uploaded": "uploaded"}
 
 
@@ -187,7 +188,7 @@ def decide(j, ctx):
     rec = {"phase": None, "tab": kind, "needs_you": None, "ready": None, "started": None, "build": None, "revision": None,
            "work": None, "label": None}
     if kind in ("new", "doing") and posted is not None:
-        kind = "review"                          # posted on Frame.io: In Review now, Notion catches up (user, 2026-11-24)
+        kind = "lead_review"                     # posted on Frame.io: in review now (the lead editor first), Notion catches up
         rec["posted"] = posted
     if b:
         rec["build"] = {"state": b.get("state"), "project": b.get("project"), "step": b.get("step")}
@@ -232,7 +233,7 @@ def decide(j, ctx):
     elif kind == "new":
         rec["phase"] = "new"
     else:
-        rec["phase"] = {"review": "in_review", "upload": "ready_for_upload", "uploaded": "uploaded"}.get(kind, kind)
+        rec["phase"] = {"review": "strat_review", "upload": "ready_for_upload", "uploaded": "uploaded"}.get(kind, kind)
     rec["tab"] = TAB_OF.get(rec["phase"], kind)
     # Working on holds everything being worked on now, with what kind of work it is (the user, 2026-11-25: "put everything
     # that's being worked on in the working on tab with what type of job it is ... a fresh video or a revision")

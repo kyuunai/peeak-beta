@@ -77,20 +77,24 @@ async function homeLoad() {
   clearInterval(HOME.timer); HOME.timer = setInterval(() => { if ($("#home").classList.contains("show")) homeJobs(true); }, 30000);
 }
 // ---------- the welcome (user, 2026-11-23: "make the first time setup screen much better and user friendly"): a friend's
-// first run, one step a screen: Claude sign-in, find yourself in Notion by name (no ID to look up), your Frame.io project,
-// your B-roll folder, phone pings, done. Each step can be skipped; Setup's Get started list shows what's left. ----------
-const WZ_STEPS = ["hi", "claude", "me", "frameio", "broll", "phone", "done"];
+// first run, one step a screen. 2026-12-14 (user: "make it simpler ... Claude sign in as the first, and then for Notion"):
+// Claude sign-in, Connect Notion and find yourself by name (no key, no admin, no ID), where B-roll comes from (Pics.io or a
+// folder; nothing chosen for you), phone pings, done. No Frame.io step. Setup's Get started list shows what's left. ----------
+const WZ_STEPS = ["hi", "claude", "notion", "broll", "phone", "done"];
+const WZ_OLD = { 3: 3, 4: 3, 5: 4, 6: 5 };   // a 1.0.28 step number (… me, frameio, broll, phone, done) on the new list
 HOME.wz = { active: false, step: 0, data: {} };
 // the setup's state lives on the server (peeak_wizard.py, 2026-12-04 root-cause fix): it used to be only in this page's memory
 // and its boxes, so a redraw, a reload (tray ▸ Restart, the page's own refresh after an update) or another port lost the
 // checklist, what was typed, and "Let Claude handle it". The page reads it at load and writes every change as it happens.
-const WZ_MAP = { name: "name", fio: "fio", broll: "broll", picked: "picked", prev: "prev", signed: "signed", fioOk: "fio_ok", brollOk: "broll_ok", tgOk: "tg_ok" };
+const WZ_MAP = { name: "name", fio: "fio", broll: "broll", bsrc: "bsrc", picked: "picked", prev: "prev", signed: "signed", fioOk: "fio_ok", brollOk: "broll_ok", tgOk: "tg_ok", notionOk: "notion_ok" };
 async function wzLoad() {
   let s = {};
   try { s = await api("/api/setup/wizard"); } catch (e) { return; }   // unreadable: keep what this page has
   HOME.wzs = s || {};
   const W = HOME.wz;
-  W.active = !!s.active; W.auto = !!s.auto; W.step = Math.max(0, Math.min(WZ_STEPS.length - 1, +s.step || 0));
+  let step = +s.step || 0;
+  if (!s.steps5) { if (step in WZ_OLD) step = WZ_OLD[step]; api("/api/setup/wizard", { steps5: true, step }).catch(() => null); }
+  W.active = !!s.active; W.auto = !!s.auto; W.step = Math.max(0, Math.min(WZ_STEPS.length - 1, step));
   W.data = {};
   for (const [k, sk] of Object.entries(WZ_MAP)) if (s[sk] != null) W.data[k] = s[sk];
 }
@@ -105,7 +109,7 @@ function wzTyped(k, v) {     // a box being typed in: kept on the server half a 
   HOME.wz.data[k] = v; clearTimeout(WZ_TYPED[k]);
   WZ_TYPED[k] = setTimeout(() => wzSave({ [k]: v || null }), 500);
 }
-function wzGo(step) { HOME.wz.step = step; wzSave({ step }); }
+function wzGo(step) { HOME.wz.step = step; wzSave({ step, steps5: true }); }
 // "not you?": the wrong person goes again on the server too (it stayed saved as the editor, so a reload said
 // "Continue as <them>" and the jobs read were theirs). The editor from before the pick comes back, or none.
 async function wzNotMe() {
@@ -133,7 +137,7 @@ function wzKnown() {         // "already found you": someone is saved as the edi
   const W = HOME.wz, e = HOME.ed && HOME.ed.editor;   // peeak), so the step shows them with "not you?" instead of asking again
   if (!W.data.picked && e) { W.data.picked = { id: e.id, name: e.name, email: e.email || "" }; W.data.prev = null; wzSave({ picked: W.data.picked, prev: null }); }
 }
-function wzStart(step) { HOME.wz.active = true; HOME.wz.step = step || 0; HOME.wz.auto = false; wzSave({ active: true, step: HOME.wz.step, auto: false });
+function wzStart(step) { HOME.wz.active = true; HOME.wz.step = step || 0; HOME.wz.auto = false; wzSave({ active: true, step: HOME.wz.step, steps5: true, auto: false });
   $("#home").classList.add("login"); $("#home").classList.remove("menu"); drawWelcome(); }
 async function wzFinish() {
   HOME.wz.active = false;
@@ -145,7 +149,7 @@ async function wzFinish() {
 }
 function drawWelcome() {
   const W = HOME.wz, k = WZ_STEPS[W.step], box = $("#hlogin");
-  if (k === "me") wzKnown();
+  if (k === "notion") wzKnown();
   const dots = WZ_STEPS.slice(1, -1).map((s, i) => `<i class="${i + 1 < W.step ? "done" : i + 1 === W.step ? "on" : ""}"></i>`).join("");
   const nav = (next, opts = {}) => `<div class="wzbar">${W.step > 0 ? '<button class="btn" data-wz="back">← Back</button>' : ""}<span class="grow"></span>
     ${opts.skip ? `<button class="btn" data-wz="skip">${opts.skip}</button>` : ""}${next ? `<button class="btn primary" data-wz="next"${opts.dis ? " disabled" : ""}>${next}</button>` : ""}</div>`;
@@ -153,55 +157,62 @@ function drawWelcome() {
   let body = "";
   if (k === "hi") body = `<div class="wzemoji">👋</div><h2>Welcome to peeak.</h2>
       <p>peeak. finds your editing jobs in Notion, builds them, fixes revisions when the strategist comments, and keeps you posted, mostly by itself.</p>
-      <p class="muted">Claude can set up nearly everything for you: you sign in and say who you are, it does the rest. Or go step by step.</p>
-      <div class="wzbar"><span class="grow"></span><button class="btn" data-wz="next">Set it up step by step</button><button class="btn primary" id="wzauto">✨ Let Claude handle it</button></div>`;
+      <p class="muted">Four short steps: sign in to Claude, connect Notion, choose where B-roll comes from, and (if you like) phone pings.</p>
+      <div class="wzbar"><button class="btn" id="wzauto">✨ Let Claude handle it</button><span class="grow"></span><button class="btn primary" data-wz="next">Get started →</button></div>`;
   else if (k === "claude") body = `<div class="wzemoji">🤖</div><h2>Sign in to Claude</h2>
       <p>peeak. uses Claude in the background to read your Notion jobs and do the editing work. Use the same Claude account as your team.</p>
       <div class="wzstat" id="wzcl">Checking…</div>
       <div class="row" style="margin-top:10px"><button class="btn primary" id="wzsign">Sign in to Claude</button><span class="muted" style="font-size:12.5px">A small window opens, then your browser: sign in there, come back here.</span></div>
       ${nav("Next →", { skip: "Skip for now", dis: !W.data.signed })}`;
-  else if (k === "me") body = `<div class="wzemoji">🙋</div><h2>Who are you on Notion?</h2>
-      <p>Type your name the way it shows in the <b>Editor</b> column of your job board. peeak. finds you, so there's no ID to look up.</p>
+  else if (k === "notion") body = `<div class="wzemoji">📒</div><h2>Connect Notion</h2>
+      <p>peeak. reads your jobs from Notion, signed in as you. No admin and no key: Notion's own page opens in your browser, you press <b>Allow</b>, then come back here.</p>
+      <div class="wzstat" id="wznst">Checking…</div>
+      <div class="row" id="wznrow" style="margin-top:8px;display:none"><button class="btn primary" id="wzncon">Connect Notion</button><span class="muted" style="font-size:12.5px">Already set up Notion in Claude? It's fine to skip this: Claude reads your jobs instead.</span></div>
+      <h3 class="wzsub">Who are you on Notion?</h3>
+      <p class="muted" style="margin-top:0">Type your name the way it shows in the <b>Editor</b> column of your job board.</p>
       <div class="row"><input ${fld} id="wzname" placeholder="e.g. Sam" value="${esc(W.data.name || "")}" autocomplete="off"><button class="btn primary" id="wzfind">Find me</button></div>
       <div id="wzfound" class="wzfound">${W.data.picked ? `<div class="wzok">✓ ${esc(W.data.picked.name)}${W.data.picked.email ? ` · ${esc(W.data.picked.email)}` : ""} <a href="#" class="hlink" id="wznot">not you?</a></div>` : ""}</div>
       <details class="wzmore"><summary>Know your Notion user ID? Paste it instead</summary><div class="row" style="margin-top:6px"><input ${fld} id="wzid" placeholder="8-4-4-4-12 characters"><button class="btn" id="wzidok">Use it</button></div></details>
       ${nav("Next →", { dis: !W.data.picked })}`;
-  else if (k === "frameio") body = `<div class="wzemoji">🎞️</div><h2>Your Frame.io project</h2>
-      <p>When a video is ready, peeak. names the files and opens your project so you can drag them in. Open <b>your own</b> project in Frame.io and copy the link from the address bar.</p>
-      <input ${fld} id="wzfio" placeholder="https://next.frame.io/project/…" value="${esc(W.data.fio || "")}" style="width:100%">
-      <div class="hmsg" id="wzfiomsg"></div>${nav("Save and next →", { skip: "Skip for now" })}`;
-  else if (k === "broll") body = `<div class="wzemoji">🎬</div><h2>Where's your B-roll?</h2>
-      <p>The folder (or drive) with your B-roll library, so peeak. can pick clips from it. No library on this PC? Skip it: peeak. can use Pics.io and free stock instead.</p>
-      <div class="row">${window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder ? '<button class="btn primary" id="wzpick">Choose a folder…</button><span class="muted" style="font-size:12px">or</span>' : ""}
-        <input ${fld} id="wzpath" placeholder="Paste a folder path, e.g. D:\\B-roll" value="${esc(W.data.broll || "")}" style="flex:1"></div>
-      <div class="hmsg" id="wzbmsg"></div>${nav("Save and next →", { skip: "Skip for now" })}`;
+  else if (k === "broll") { const src = W.data.bsrc || "";
+    body = `<div class="wzemoji">🎬</div><h2>Where should B-roll come from?</h2>
+      <p>Pick one. The other is the backup when nothing fits a line. You can change it any time in Setup ▸ B-roll.</p>
+      <div class="wzopts">
+        <button class="wzopt${src === "picsio" ? " on" : ""}" data-src="picsio"><b>Pics.io <span class="wzrec">recommended</span></b><span>Your team's library, newest uploads first</span></button>
+        <button class="wzopt${src === "folder" ? " on" : ""}" data-src="folder"><b>A folder on this PC</b><span>A drive or folder that holds your B-roll</span></button></div>
+      <div id="wzfold" style="margin-top:10px;${src === "folder" ? "" : "display:none"}"><div class="row">${window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder ? '<button class="btn" id="wzpick">Choose a folder…</button><span class="muted" style="font-size:12px">or</span>' : ""}
+        <input ${fld} id="wzpath" placeholder="Paste a folder path, e.g. D:\\B-roll" value="${esc(W.data.broll || "")}" style="flex:1"></div></div>
+      <div class="hmsg" id="wzbmsg"></div>${nav("Save and next →", { skip: "Skip for now", dis: !src })}`; }
   else if (k === "phone") body = `<div class="wzemoji">📱</div><h2>Pings on your phone <span class="muted" style="font-size:14px;font-weight:400">(optional)</span></h2>
       <p>Get a message on Telegram when a video is ready, and answer peeak.'s questions from your phone with one tap.</p>
       <ol class="wzsteps"><li>In Telegram, message <b>@BotFather</b> and send <b>/newbot</b> (any name works).</li><li>Paste the token it gives you here.</li><li>Send your new bot one message (e.g. “hi”), then press <b>Test</b>.</li></ol>
       <div class="row"><input ${fld} id="wztok" type="password" placeholder="Bot token from @BotFather" autocomplete="off" style="flex:1"><button class="btn" id="wztsave">Save</button><button class="btn" id="wzttest">Test</button></div>
       <div class="hmsg" id="wztmsg"></div>${nav("Next →", { skip: "Skip for now" })}`;
   else body = `<div class="wzemoji">🎉</div><h2>You're all set${W.data.picked ? ", " + esc(W.data.picked.name.split(" ")[0]) : ""}!</h2>
-      <div class="wzsum">${[["Claude", W.data.signed], ["You on Notion", !!W.data.picked], ["Frame.io project", !!W.data.fioOk], ["B-roll folder", !!W.data.brollOk], ["Phone pings", !!W.data.tgOk]]
+      <div class="wzsum">${[["Claude", W.data.signed], ["Notion", !!(W.data.notionOk || W.data.picked)], ["You on Notion", !!W.data.picked], [W.data.bsrc === "folder" ? "B-roll folder" : "B-roll from Pics.io", !!W.data.brollOk], ["Phone pings", !!W.data.tgOk]]
         .map(([n, ok]) => `<div><span class="wzmk ${ok ? "ok" : "no"}">${ok ? "✓" : "–"}</span>${n}${ok ? "" : ' <span class="muted">· later in Setup</span>'}</div>`).join("")}</div>
       <p class="muted">peeak. now reads your jobs from Notion (about half a minute the first time). Anything skipped is in Setup ▸ Get started.</p>
       <div class="wzbar"><button class="btn" data-wz="back">← Back</button><span class="grow"></span><button class="btn primary hbig" style="width:auto;margin:0" id="wzgo">Open peeak. →</button></div>`;
   box.innerHTML = `<div class="wz">${k !== "hi" && k !== "done" ? `<div class="wzdots">${dots}<span>Step ${W.step} of ${WZ_STEPS.length - 2}</span></div>` : ""}${body}</div>`;
   box.querySelectorAll("input").forEach(i => i.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") { const b = box.querySelector("#wzfind, #wzidok") && i.id === "wzname" ? $("#wzfind") : i.id === "wzid" ? $("#wzidok") : box.querySelector('[data-wz="next"]'); if (b && !b.disabled) b.click(); } }));
   const go = d => { wzGo(Math.max(0, Math.min(WZ_STEPS.length - 1, W.step + d))); drawWelcome(); };
-  [["wzname", "name"], ["wzfio", "fio"], ["wzpath", "broll"]].forEach(([id, key]) => { const i = $("#" + id); if (i) i.addEventListener("input", () => wzTyped(key, i.value)); });
+  [["wzname", "name"], ["wzpath", "broll"]].forEach(([id, key]) => { const i = $("#" + id); if (i) i.addEventListener("input", () => wzTyped(key, i.value)); });
   box.querySelectorAll("[data-wz]").forEach(b => b.onclick = async () => {
     const a = b.dataset.wz;
     if (a === "back") return go(-1);
     if (a === "skip") return go(1);
-    if (k === "frameio" && $("#wzfio").value.trim()) {
-      const v = $("#wzfio").value.trim(), r = await api("/api/engine/settings", { settings: { frameio_project_url: v } }).catch(x => ({ ok: false, error: x.message }));
-      if (!r.ok || !r.settings.frameio_project_url) { $("#wzfiomsg").className = "hmsg bad"; $("#wzfiomsg").textContent = r.error || "That isn't a Frame.io project link (https://next.frame.io/project/…)"; return; }
-      W.data.fio = v; W.data.fioOk = true; wzSave({ fio: v, fioOk: true });
-    }
-    if (k === "broll" && $("#wzpath").value.trim()) {
-      const v = $("#wzpath").value.trim(), r = await api("/api/media/folders", { folders: [v] }).catch(x => ({ ok: false, error: x.message }));
-      if (r.ok === false || r.error) { $("#wzbmsg").className = "hmsg bad"; $("#wzbmsg").textContent = r.error || "peeak. can't open that folder"; return; }
-      W.data.broll = v; W.data.brollOk = true; wzSave({ broll: v, brollOk: true });
+    if (k === "broll") {
+      const src = W.data.bsrc, msg = t => { $("#wzbmsg").className = "hmsg bad"; $("#wzbmsg").textContent = t; };
+      if (src === "folder") {
+        const v = ($("#wzpath").value || "").trim();
+        if (!v) return msg("Choose or paste the folder first, or pick Pics.io");
+        const r = await api("/api/media/folders", { folders: [v] }).catch(x => ({ ok: false, error: x.message }));
+        if (r.ok === false || r.error) return msg(r.error || "peeak. can't open that folder");
+        W.data.broll = v;
+      }
+      const r2 = await api("/api/engine/settings", { settings: { broll_source: src } }).catch(x => ({ ok: false, error: x.message }));
+      if (!r2.ok) return msg(r2.error || "Couldn't save that");
+      W.data.brollOk = true; wzSave({ broll: W.data.broll || null, bsrc: src, brollOk: true });
     }
     go(1);
   });
@@ -218,14 +229,26 @@ function drawWelcome() {
         const s = await api("/api/worker/auth?fresh=1").catch(() => null); if (s && s.signed_in) { clearInterval(W.poll); show(s); toast("Signed in to Claude ✓", 2000); } }, 3000);
     };
   }
-  if (k === "me") {
+  if (k === "notion") {
+    const nshow = x => { const on = !!(x && x.connected); if (on !== !!W.data.notionOk) { W.data.notionOk = on; wzSave({ notionOk: on }); }
+      $("#wznst").innerHTML = on ? '<span class="wzok">✓ Notion connected</span>' : x && x.last_error ? "Not connected: " + esc(x.last_error.slice(0, 160)) : "Not connected yet.";
+      $("#wznrow").style.display = on ? "none" : ""; };
+    api("/api/notion/mcp").then(nshow).catch(() => nshow(null));
+    $("#wzncon").onclick = async () => {
+      const r = await api("/api/notion/mcp/connect", {}).catch(x => ({ ok: false, error: x.message }));
+      if (!r.ok) return toast("Couldn't start the sign-in: " + (r.error || ""), 5000);
+      $("#wznst").textContent = "Notion's page opened in your browser: press Allow there, then come back…";
+      let n = 0; clearInterval(notionWait);
+      const t = notionWait = setInterval(async () => { n++; const x = await api("/api/notion/mcp").catch(() => null);
+        if ((x && x.connected) || n > 100 || WZ_STEPS[W.step] !== "notion") { clearInterval(t); if (notionWait === t) notionWait = null; if ($("#wznst")) nshow(x); } }, 3000);
+    };
     const pick = async u => { if (await wzPicked(u)) drawWelcome(); };     // a person you clicked: that's your yes
     if ($("#wznot")) $("#wznot").onclick = async e => { e.preventDefault(); if (await wzNotMe()) drawWelcome(); };
     $("#wzfind").onclick = async () => {
       const name = $("#wzname").value.trim(); W.data.name = name;
       if (name.length < 2) return toast("Type at least 2 letters of your name", 2200);
       if (isNotionId(name)) return toast(NOT_ID, 3500);
-      $("#wzfound").innerHTML = '<div class="muted">Looking you up in Notion… (about 10 seconds)</div>'; $("#wzfind").disabled = true;
+      $("#wzfound").innerHTML = `<div class="muted">Looking you up in Notion… (${W.data.notionOk ? "a few seconds" : "about 10 seconds"})</div>`; $("#wzfind").disabled = true;
       const r = await api("/api/notion/findme", { name }).catch(x => ({ ok: false, error: x.message }));
       $("#wzfind").disabled = false;
       if (!r.ok) { $("#wzfound").innerHTML = `<div class="hmsg bad">${esc(r.error || "Couldn't look you up")}</div>`; return; }
@@ -238,7 +261,12 @@ function drawWelcome() {
       if (isNotionId($("#wzname").value)) return toast(NOT_ID + " (in the box above)", 3500);
       pick({ id, name: $("#wzname").value.trim() || "Editor", email: "" }); };
   }
-  if (k === "broll" && $("#wzpick")) $("#wzpick").onclick = async () => { try { const p = await window.pywebview.api.pick_folder(); if (p) $("#wzpath").value = p; } catch (e) {} };
+  if (k === "broll") {
+    box.querySelectorAll("[data-src]").forEach(b => b.onclick = () => { W.data.bsrc = b.dataset.src; wzSave({ bsrc: W.data.bsrc });
+      box.querySelectorAll("[data-src]").forEach(o => o.classList.toggle("on", o === b)); $("#wzfold").style.display = W.data.bsrc === "folder" ? "" : "none";
+      const nx = box.querySelector('[data-wz="next"]'); if (nx) nx.disabled = false; $("#wzbmsg").textContent = ""; });
+    if ($("#wzpick")) $("#wzpick").onclick = async () => { try { const p = await window.pywebview.api.pick_folder(); if (p) { $("#wzpath").value = p; wzTyped("broll", p); } } catch (e) {} };
+  }
   if (k === "phone") {
     const tm = (t, ok) => { $("#wztmsg").className = "hmsg " + (ok ? "ok" : "bad"); $("#wztmsg").textContent = t; };
     $("#wztsave").onclick = async () => { const r = await api("/api/telegram", { token: $("#wztok").value }).catch(x => ({ ok: false, error: x.message })); $("#wztok").value = "";
@@ -256,24 +284,23 @@ function drawAuto() {
   const W = HOME.wz, box = $("#hlogin");
   clearTimeout(autoPollT);
   box.innerHTML = `<div class="wz"><div class="wzemoji">✨</div><h2>Claude is setting you up</h2>
-    <p class="muted">Two things need you: signing in, and saying who you are. Claude does the rest.</p>
+    <p class="muted">Three things need you: signing in, connecting Notion, and saying who you are. Claude does the rest.</p>
     <div class="wzlist">
       <div class="wzrow" id="ar-claude"><span class="wzst">⏳</span><div class="wzrt"><b>Sign in to Claude</b><div class="wzd">Checking…</div>
         <button class="btn primary" id="arsign" style="display:none;margin-top:6px">Sign in to Claude</button></div></div>
+      <div class="wzrow" id="ar-notion"><span class="wzst">○</span><div class="wzrt"><b>Connect Notion</b><div class="wzd">Checking…</div>
+        <button class="btn primary" id="arncon" style="display:none;margin-top:6px">Connect Notion</button></div></div>
       <div class="wzrow" id="ar-me"><span class="wzst">○</span><div class="wzrt"><b>You on Notion</b><div class="wzd">Your name as in the Editor column of your job board</div>
         <div class="row" style="margin-top:6px"><input class="wzin" id="arname" placeholder="e.g. Sam" autocomplete="off" value="${esc(W.data.name || "")}"><button class="btn" id="arfind">Find me</button></div>
         <div id="arfound" class="wzfound"></div></div></div>
-      <div class="wzrow" id="ar-broll"><span class="wzst">○</span><div class="wzrt"><b>Your B-roll library</b><div class="wzd">After you sign in</div></div></div>
+      <div class="wzrow" id="ar-broll"><span class="wzst">○</span><div class="wzrt"><b>Where B-roll comes from</b><div class="wzd">After you sign in</div></div></div>
       <div class="wzrow" id="ar-connect"><span class="wzst">○</span><div class="wzrt"><b>Your connections</b><div class="wzd">After you sign in</div></div></div>
       <div class="wzrow" id="ar-boards"><span class="wzst">○</span><div class="wzrt"><b>Your job boards in Notion</b><div class="wzd">After you sign in</div></div></div>
       <div class="wzrow" id="ar-defaults"><span class="wzst">○</span><div class="wzrt"><b>Good defaults</b><div class="wzd">After you sign in</div></div></div>
-      <div class="wzrow opt" id="ar-fio"><span class="wzst">☆</span><div class="wzrt"><b>Your Frame.io project</b> <span class="muted" style="font-size:12px">optional now · it needs your own project link</span>
-        <div class="row" style="margin-top:6px"><input class="wzin" id="arfio" placeholder="https://next.frame.io/project/…" value="${esc(W.data.fio || "")}"><button class="btn" id="arfiosave">Save</button></div></div></div>
     </div>
     <div class="wzbar"><button class="btn" data-ar="back">← Back</button><span class="grow"></span><button class="btn primary" id="argo" disabled>Open peeak. →</button></div></div>`;
-  box.querySelectorAll("input").forEach(i => i.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") (i.id === "arname" ? $("#arfind") : $("#arfiosave")).click(); }));
+  box.querySelectorAll("input").forEach(i => i.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter" && i.id === "arname") $("#arfind").click(); }));
   $("#arname").addEventListener("input", () => wzTyped("name", $("#arname").value));     // kept while you type (peeak_wizard.py)
-  $("#arfio").addEventListener("input", () => wzTyped("fio", $("#arfio").value));
   wzKnown();                  // someone already saved as the editor: shown as found, with "not you?"
   const row = (id, st, txt) => { const r = $("#ar-" + id); if (!r) return; r.querySelector(".wzst").textContent = st; r.querySelector(".wzd").innerHTML = txt; r.classList.toggle("ok", st === "✓"); };
   const ready = () => { $("#argo").disabled = !(W.data.signed && W.data.picked); };
@@ -327,14 +354,18 @@ function drawAuto() {
     $("#arfound").innerHTML = r.users.map((u, i) => `<button class="wzuser" data-u="${i}"><b>${esc(u.name)}</b><span>${esc(u.email || "no email shown")}</span></button>`).join("");
     $("#arfound").querySelectorAll("[data-u]").forEach(b => b.onclick = () => pick(r.users[+b.dataset.u]));
   };
-  $("#arfiosave").onclick = async () => {
-    const v = $("#arfio").value.trim(); if (!v) return;
-    const r = await api("/api/engine/settings", { settings: { frameio_project_url: v } }).catch(x => ({ ok: false, error: x.message }));
-    if (!r.ok || !r.settings.frameio_project_url) return toast("That isn't a Frame.io project link (https://next.frame.io/project/…)", 4000);
-    W.data.fio = v; W.data.fioOk = true; wzSave({ fio: v, fioOk: true }); fioDone(); toast("Saved", 1500);
+  const nrow = x => { const on = !!(x && x.connected); row("notion", on ? "✓" : "○", on ? "Connected, signed in as you" : "One click: Notion opens in your browser, press Allow, come back · no admin or key needed");
+    $("#arncon").style.display = on ? "none" : ""; if (on && !W.data.notionOk) { W.data.notionOk = true; wzSave({ notionOk: true }); } };
+  api("/api/notion/mcp").then(nrow).catch(() => nrow(null));
+  $("#arncon").onclick = async () => {
+    const r = await api("/api/notion/mcp/connect", {}).catch(x => ({ ok: false, error: x.message }));
+    if (!r.ok) return toast("Couldn't start the sign-in: " + (r.error || ""), 5000);
+    row("notion", "⏳", "Notion's page opened in your browser: press Allow there, then come back…");
+    let n = 0; clearInterval(notionWait);
+    const t = notionWait = setInterval(async () => { n++; const x = await api("/api/notion/mcp").catch(() => null);
+      if ((x && x.connected) || n > 100 || !$("#ar-notion")) { clearInterval(t); if (notionWait === t) notionWait = null; if ($("#ar-notion")) { nrow(x); if (x && x.connected) { row("boards", "⏳", "Finding your job boards in Notion…");
+          api("/api/notion/views", { force: true }).then(v => row("boards", v.ok ? "✓" : "!", esc(v.ok ? `Found ${(v.views || []).length} job views` : v.error || "Not found · Setup ▸ Find my job boards tries again"))).catch(() => null); } } } }, 3000);
   };
-  const fioDone = () => { $("#ar-fio .wzst").textContent = "✓"; $("#ar-fio .row").style.display = "none"; };
-  if (W.data.fioOk) fioDone();               // drawn again: a saved link shows as saved, not ☆ unsaved
   box.querySelector('[data-ar="back"]').onclick = () => { W.auto = false; W.step = 0; wzSave({ auto: false, step: 0 }); drawWelcome(); };
   $("#argo").onclick = wzFinish;
   if (W.data.picked) shown(W.data.picked);   // drawn again: who you are was already found and saved
@@ -373,8 +404,8 @@ function drawLogin() {
   };
 }
 // the job tabs: a static bar with a sliding highlight; switching animates the rows in (a refresh doesn't)
-const HTABS = [["new", "New"], ["doing", "Working"], ["review", "In review"], ["revision", "Revisions"], ["upload", "To upload"], ["uploaded", "Uploaded"], ["decided", "Decided for you"], ["standing", "Standing answers"], ["history", "Job history"]];
-const HTABS_MAIN = 6;   // the rest sit behind More (menu redesign 2026-11-26), and show while one of them is open
+const HTABS = [["new", "New"], ["doing", "Working"], ["lead_review", "Lead Editor Review"], ["strat_review", "Strategist Review"], ["revision", "Revisions"], ["upload", "To upload"], ["uploaded", "Uploaded"], ["decided", "Decided for you"], ["standing", "Standing answers"], ["history", "Job history"]];
+const HTABS_MAIN = 7;   // the rest sit behind More (menu redesign 2026-11-26), and show while one of them is open
 // Standing answers (roadmap item 1, 2026-11-23): the questions waiting for you (answer, maybe "Always answer this way"),
 // your standing answers (background work follows them instead of asking), and the topics that always come to you.
 async function drawStanding(box) {
@@ -593,8 +624,8 @@ function drawNudges() {
   // 4 revisions and reviews
   const rev = by("revision");
   if (rev.length && !fresh.length) out.push({ icon: "↻", text: `${rev.length} revision${rev.length > 1 ? "s" : ""} to work on: ${rev.map(j => j.code).join(", ")}`, act: "tab", tab: "revision" });
-  const inrev = by("review");
-  if (inrev.length && out.length < 4) out.push({ icon: "⏳", text: `${inrev.map(j => j.code).join(" and ")} ${inrev.length > 1 ? "are" : "is"} with the reviewer: fingers crossed`, act: "tab", tab: "review" });
+  const inrev = by("lead_review").concat(by("strat_review"));
+  if (inrev.length && out.length < 4) out.push({ icon: "⏳", text: `${inrev.map(j => j.code).join(" and ")} ${inrev.length > 1 ? "are" : "is"} with the reviewer: fingers crossed`, act: "tab", tab: by("lead_review").length ? "lead_review" : "strat_review" });
   // 5 ready to go out, and the wins
   const up = by("upload");
   if (up.length && out.length < 4) out.push({ icon: "⤓", text: `${up.length} job${up.length > 1 ? "s" : ""} ready for upload`, act: "tab", tab: "upload" });
@@ -756,7 +787,7 @@ function homeDraw() {
           + `<button class="btn ${j === next ? "primary" : ""}" data-start="${esc(j.url)}">Start</button>`) : ""}
       ${j.ready ? (() => { const fresh = !rvSeen(j); return `${fresh ? `<span class="tag rvtag">Ready to review</span>` : ""}<button class="btn primary rvbtn${fresh ? " fresh" : ""}" data-rv="${esc(j.code + "|" + j.ready.at)}" data-rvp="${esc(j.ready.project)}" title="${j.ready.what === "revision" ? "The fix is done" : "Built and handed over"} (${esc(j.ready.at.slice(5, 16))}): open ${esc(j.ready.project)} in the player, H1 first">Review</button>`; })()
         : pv && (j.kind !== "new" || (!j.build && !j.ai)) && !(j.build && j.build.state === "done") ? `<button class="btn" data-open="${esc(pv)}" title="Open ${esc(pv)} in the player">${j.kind === "new" ? "View" : "Review"}</button>` : ""}
-      ${j.code && (j.kind === "revision" || (j.kind === "review" && f)) ? `<button class="btn hcmbtn${HOME.cmOpen.has(ck(j)) ? " on" : ""}" data-cm="${esc(ck(j))}" title="The strategist's Frame.io comments, and what peeak. did about each">Comments <span class="hcmar">▾</span></button>` : ""}
+      ${j.code && (j.kind === "revision" || ((j.kind === "lead_review" || j.kind === "strat_review") && f)) ? `<button class="btn hcmbtn${HOME.cmOpen.has(ck(j)) ? " on" : ""}" data-cm="${esc(ck(j))}" title="The strategist's Frame.io comments, and what peeak. did about each">Comments <span class="hcmar">▾</span></button>` : ""}
       ${f && f.link && j.kind !== "new" ? `<a class="hlink" href="${esc(safeUrl(f.link))}" target="_blank" title="Open its Frame.io share">Frame.io</a>` : ""}
       ${j.url ? `<a class="hlink" href="${esc(safeUrl(j.url))}" target="_blank">Notion</a>` : ""}</div>` +
       (j.code && HOME.cmOpen.has(ck(j)) ? `<div class="hcm" data-cmbox="${esc(ck(j))}">${HOME.cm[ck(j)] ? cmHtml(HOME.cm[ck(j)]) : '<div class="hsub">Reading the comments…</div>'}</div>` : "");
@@ -947,7 +978,7 @@ async function loadSetup() {
   try { SETUP = await api("/api/setup"); } catch (e) { SETUP = { ok: false, error: e.message }; }
   if (SETUP.ok) {
     const need = SETUP.checks.filter(c => c.need && !c.ok).length;
-    $("#hsetuptxt").textContent = need ? `${need} thing${need > 1 ? "s" : ""} to set up` : "Ready · media folders, checks";
+    $("#hsetuptxt").textContent = need ? `${need} thing${need > 1 ? "s" : ""} to set up` : "Ready · B-roll, checks";
     $("#hsetup").classList.toggle("warn", !!need);
   }
   if ($("#hsetupbox").classList.contains("show")) drawSetup();
@@ -964,23 +995,25 @@ async function tabSave(k) {
 // Setup ▸ Get started (2026-11-23): what a new PC still needs, in order, each with a button into that welcome step
 async function drawGS() {
   const el = $("#hgs"); if (!el || !SETUP || !SETUP.ok) return;
-  const [e, tg] = await Promise.all([api("/api/engine").catch(() => ({})), api("/api/telegram").catch(() => ({}))]);
+  const [e, tg, nm] = await Promise.all([api("/api/engine").catch(() => ({})), api("/api/telegram").catch(() => ({})), api("/api/notion/mcp").catch(() => ({}))]);
   const ck = n => (SETUP.checks || []).find(c => n.test(c.name)) || {};
   const tab = k => (SETUP.checks || []).find(c => c.tab === k) || {}, tc = tab("clip"), ta = tab("ai"), aiOn = !!(e.settings || {}).ai_jobs;
   const items = [
     ["Sign in to Claude", !!ck(/Claude sign-in/i).ok, 1, "peeak.'s job list, fixes and builds run through it"],
+    // 2026-12-14: Notion's own sign-in (no admin, no key) is the setup step; a key saved before counts too
+    ["Connect Notion", !!(nm.connected || (e.notion || {}).key), 2, nm.connected ? "signed in as you" : "Notion's own sign-in · no admin or key needed"],
     ["You on Notion", !!(HOME.ed && HOME.ed.editor), 2, HOME.ed && HOME.ed.editor ? HOME.ed.editor.name : "so peeak. shows your jobs"],
-    ["Your Frame.io project", !!((e.settings || {}).frameio_project_url), 3, "where your finished videos go"],
-    ["Your B-roll folder", !!(((SETUP.media || {}).roots || []).length || ck(/Pics\.io key/i).ok), 4, "or Pics.io, for picking clips"],
+    ["Where B-roll comes from", !!((HOME.wzs || {}).broll_ok || ((SETUP.media || {}).chosen || []).length), 3,
+      (e.settings || {}).broll_source === "folder" ? "your folders" : "Pics.io or a folder on this PC"],
     // 2026-12-11: peeak.'s own Claude finds the boards' views; this row shows when it couldn't yet, with a button to try again
     ["Your job boards in Notion", !!(((e.notion || {}).views) || ((e.notion || {}).key)), "boards", ((e.notion || {}).views) ? `${e.notion.views} views` : "peeak. finds them by itself after you sign in"],
     // the mother tabs (2026-11-28): the step friends miss most. Clip jobs always, AI ads when AI jobs are on (Setup ▸ AI jobs)
     ["Your Claude mother tabs", !!tc.ok && (!aiOn || !!ta.ok), "tabs", [`“${tc.tab_name || "Clip jobs"}” ${tc.ok ? "listening" : "not listening yet"}`]
       .concat(aiOn ? [`“${ta.tab_name || "AI ads"}” ${ta.ok ? "listening" : "not listening yet"}`] : []).join(" · ")
       + (tc.ok && (!aiOn || ta.ok) ? "" : ": optional (jobs build in peeak. either way); for a Claude tab per job, type “be the peeak. mother tab” in it")],
-    ["Pings on your phone", !!(tg.set && tg.chat), 5, "optional · Telegram"]];
+    ["Pings on your phone", !!(tg.set && tg.chat), 4, "optional · Telegram"]];
   // all but the optional ones: the mother tabs (jobs build in peeak. without them, 2026-12-11) and the phone pings
-  const done = items.filter(x => x[1]).length, need = items.filter(x => x[2] !== "tabs" && x[2] !== 5 && !x[1]).length;
+  const done = items.filter(x => x[1]).length, need = items.filter(x => x[2] !== "tabs" && x[2] !== 4 && !x[1]).length;
   el.innerHTML = need === 0
     ? `<div class="hgsi"><span class="m ok">✓</span><b>You're set up</b><span class="muted">${items[items.length - 1][1] ? "" : "· phone pings are still off (optional)"}</span><span class="grow"></span><a href="#" class="hlink" data-gs="0">Open the setup guide</a>${window.__peeakDev === true ? ` · <a href="/?home=1&firstrun=1" class="hlink" title="See peeak. the way a friend does on a brand-new PC (nothing is saved)">Preview the first-time setup</a>` : ""}</div>`
     : `<h3 style="display:flex;align-items:center">Get started <span class="muted" style="font-weight:400;font-size:13px;margin-left:6px">· ${done} of ${items.length} done</span><span class="grow"></span><button class="btn primary" data-gsauto>✨ Let Claude handle it</button></h3>` +
@@ -1051,24 +1084,34 @@ function drawSetup() {
   b.innerHTML = `<div id="hgs" class="hgs"><h3>Get started</h3><div class="hsub">Checking…</div></div>
     <h3>Claude account</h3>
     <div class="muted" style="font-size:13px">The account peeak.'s background work runs on: the job list, fixes and builds. It's this PC's Claude sign-in, so peeak. follows it by itself; switch here to use another account.</div>
-    <div id="hclacct" class="hsub">Checking…</div><h3>Media folders</h3>
-    <div class="muted" style="font-size:13px">Where the player's Media tab finds B-roll. Add as many folders as you like (another drive is fine). Each is read once; a big drive takes a minute.</div>
+    <div id="hclacct" class="hsub">Checking…</div><h3>B-roll</h3>
+    <div class="muted" style="font-size:13px">Where builds, fixes and the player's Media tab get B-roll. The other source is the backup when nothing fits a line.</div>
+    <div class="hsrc" role="radiogroup" aria-label="B-roll mainly from">
+      <label class="hsrcopt"><input type="radio" name="hbsrc" value="picsio"><span><b>Pics.io</b> <span class="wzrec">recommended</span><small>Your team's library, newest uploads first</small></span></label>
+      <label class="hsrcopt"><input type="radio" name="hbsrc" value="folder"><span><b>Your folders</b><small>The folders below, on this PC or another drive</small></span></label></div>
+    <h4 class="hsub4">Folders</h4>
     ${m.roots.map((r, i) => `<div class="hfolder${r.ok ? "" : " bad"}"><span class="p" title="${esc(r.path)}">${esc(r.path)}</span>
       <span class="n">${r.ok ? (r.building ? "reading…" : `${r.count.toLocaleString()} files`) : "not reachable"}</span>
-      ${m.using_default ? '<span class="n">from the brain\'s settings</span>' : `<button class="hlink" data-rm="${i}">Remove</button>`}</div>`).join("")
-      || '<div class="hempty">No media folder yet. Add the folder where your B-roll lives.</div>'}
-    <div class="row" style="margin-top:10px">${inApp ? '<button class="btn primary" id="hfadd">Choose a folder…</button><span class="muted" style="font-size:12px">or</span>' : ""}
+      ${m.using_default ? '<span class="n">from settings</span><button class="hlink" data-rmlib>Remove</button>' : `<button class="hlink" data-rm="${i}">Remove</button>`}</div>`).join("")
+      || '<div class="hempty">No folder yet. Add the folder or drive where your B-roll lives, or use Pics.io.</div>'}
+    <div class="row" style="margin-top:10px">${inApp ? '<button class="btn" id="hfadd">Choose a folder…</button><span class="muted" style="font-size:12px">or</span>' : ""}
       <input type="text" id="hfpath" placeholder="Paste a folder path, e.g. D:\\B-roll" style="flex:1;min-width:180px"><button class="btn" id="hfpadd">Add</button></div>
     <div class="hmsg" id="hfmsg"></div>
+    <h4 class="hsub4">Pics.io key</h4>
+    <div class="muted" style="font-size:12.5px" id="hpkst">${(s.checks.find(c => /Pics\.io key/i.test(c.name)) || {}).ok ? "✓ A key is saved on this PC" : "No key on this PC: Claude's Pics.io connector fetches the clips instead"}</div>
+    <div class="row" style="margin-top:6px"><input type="password" id="hpkey" placeholder="Paste your Pics.io API key" autocomplete="off" style="flex:1;min-width:180px"><button class="btn" id="hpksave">Save</button><button class="btn" id="hpkdel">Remove</button></div>
+    <div class="hmsg" id="hpkmsg"></div>
+    <h3 style="margin-top:20px">Checks</h3>
+    <div class="muted" style="font-size:13px">How hard peeak. checks a video before it's ready. The machine gate runs either way.</div>
+    <div class="hsrc" role="radiogroup" aria-label="Checks">
+      <label class="hsrcopt"><input type="radio" name="hchk" value="express"><span><b>Express</b><small>One quality check, no strategist rounds. Faster.</small></span></label>
+      <label class="hsrcopt"><input type="radio" name="hchk" value="thorough"><span><b>Thorough</b><small>Strategist reviews, then a frame-by-frame check for anomalies</small></span></label></div>
     <h3 style="margin-top:20px">Ready on this PC?</h3>
     <div class="hready ${s.ready ? "ok" : "no"}">${s.ready ? "Everything peeak. needs is here." : "Some things are missing below: peeak. opens, but renders, fixes or exports won't work until they're in."}</div>
     ${s.checks.map(c => `<div class="hcheck"><span class="m ${c.ok ? "ok" : c.need ? "no" : "opt"}">${c.ok ? "✓" : c.need ? "✗" : "–"}</span><div><div>${esc(c.name)}${c.need ? "" : ' <span class="muted" style="font-size:11px">optional</span>'}</div><div class="d">${esc(c.detail)}</div>${c.action === "claude_signin" ? '<button class="btn primary" data-act="claude_signin" style="margin-top:6px">Sign in to Claude</button>' : c.action === "claude_switch" ? '<button class="btn" data-act="claude_switch" style="margin-top:6px">Switch Claude account</button>' : c.action === "workdir" ? `<div class="row" style="margin-top:6px"><input type="text" id="hwork" value="${esc(c.path || "")}" placeholder="e.g. D:\\MANLY WORKS" style="flex:1;min-width:200px" aria-label="Job folders: the folder"><button class="btn" id="hworksave">Save</button></div><div class="hmsg" id="hworkmsg"></div>` : ""}${c.tab ? `<div class="row" style="margin-top:6px"><input type="text" data-tabname="${c.tab}" value="${esc(c.tab_name || "")}" maxlength="40" style="width:200px" aria-label="${c.tab === "ai" ? "AI ads" : "Clip jobs"}: the Claude tab's name"><button class="btn" data-tabsave="${c.tab}">Save name</button></div>` : ""}</div></div>`).join("")}
     <h3 style="margin-top:20px">The engine</h3>
     <div class="muted" style="font-size:13px">What peeak. does by itself in the background. Every change saves straight away.</div>
     <div id="hengine" class="hsub">Loading…</div>
-    <h3 style="margin-top:20px">Your Frame.io project</h3>
-    <div class="muted" style="font-size:13px">Approve & post opens it so you can drag the files in. Open your own project in Frame.io and paste its link from the address bar.</div>
-    <div class="row" style="margin-top:6px"><input type="text" id="hfioproj" placeholder="https://next.frame.io/project/…" style="flex:1;min-width:180px"><button class="btn" id="hfiosave">Save</button></div>
     <h3 style="margin-top:20px">Phone pings (Telegram)</h3>
     <div class="muted" style="font-size:13px">Everything that pings on this PC also goes to your phone. In Telegram, message <b>@BotFather</b>, send <b>/newbot</b>, paste the token it gives you here, then send your new bot one message (e.g. “hi”) and press Test.</div>
     <div id="htg" class="hsub">Checking…</div>
@@ -1098,15 +1141,23 @@ function drawSetup() {
       toast(r.ok ? "A test question is on your phone: tap an answer, or reply in your own words" : "Telegram: " + (r.error || "didn't work"), 4500); };
   };
   api("/api/telegram").then(tgShow).catch(() => {});
-  api("/api/engine").then(e => { if ($("#hfioproj")) $("#hfioproj").value = (e.settings || {}).frameio_project_url || ""; drawEngine(e); }).catch(() => {});
-  $("#hfioproj").addEventListener("keydown", e => e.stopPropagation());
-  $("#hfiosave").onclick = async () => {
-    const v = $("#hfioproj").value.trim();
-    const r = await api("/api/engine/settings", { settings: { frameio_project_url: v } }).catch(e => ({ ok: false, error: e.message }));
-    if (!r.ok) return toast("Couldn't save: " + (r.error || ""), 4000);
-    if (v && !r.settings.frameio_project_url) return toast("That isn't a Frame.io project link (https://next.frame.io/project/…)", 5000);
-    toast(v ? "Saved: Approve & post opens it" : "Cleared", 2200);
-  };
+  api("/api/engine").then(e => { const src = (e.settings || {}).broll_source || "picsio";
+    b.querySelectorAll('input[name="hbsrc"]').forEach(x => { x.checked = x.value === src; });
+    const chk = ["express", "balanced", "fastest"].includes((e.settings || {}).checks) ? "express" : "thorough";
+    b.querySelectorAll('input[name="hchk"]').forEach(x => { x.checked = x.value === chk; }); drawEngine(e); }).catch(() => {});
+  b.querySelectorAll('input[name="hchk"]').forEach(x => x.onchange = async () => {
+    const r = await api("/api/engine/settings", { settings: { checks: x.value } }).catch(e => ({ ok: false, error: e.message }));
+    toast(r.ok ? (x.value === "express" ? "Express checks: one quality check per video" : "Thorough checks: reviews and a frame-by-frame check") : "Couldn't save: " + (r.error || ""), 2600); });
+  b.querySelectorAll('input[name="hbsrc"]').forEach(x => x.onchange = async () => {
+    const r = await api("/api/engine/settings", { settings: { broll_source: x.value } }).catch(e => ({ ok: false, error: e.message }));
+    toast(r.ok ? (x.value === "folder" ? "B-roll comes from your folders first" : "B-roll comes from Pics.io first") : "Couldn't save: " + (r.error || ""), 2400); });
+  const pk = (t, ok) => { $("#hpkmsg").textContent = t; $("#hpkmsg").className = "hmsg " + (ok ? "ok" : "bad"); };
+  const pkSave = async v => { const r = await api("/api/media/picskey", { key: v }).catch(e => ({ ok: false, error: e.message })); $("#hpkey").value = "";
+    if (!r.ok) return pk(r.error || "Couldn't save the key");
+    $("#hpkst").textContent = r.set ? "✓ A key is saved on this PC" : "No key on this PC: Claude's Pics.io connector fetches the clips instead"; pk(r.set ? "Saved" : "Removed", true); };
+  $("#hpksave").onclick = () => { const v = $("#hpkey").value.trim(); if (!v) return pk("Paste the key first"); pkSave(v); };
+  $("#hpkdel").onclick = () => pkSave("");
+  $("#hpkey").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") $("#hpksave").click(); });
   $("#htgtok").addEventListener("keydown", e => e.stopPropagation());
   $("#htgsave").onclick = async () => {
     const r = await api("/api/telegram", { token: $("#htgtok").value }).catch(e => ({ ok: false, error: e.message }));
@@ -1137,7 +1188,7 @@ function drawSetup() {
   const save = async list => {
     const r = await api("/api/media/folders", { folders: list }).catch(e => ({ ok: false, error: e.message }));
     if (!r.ok) return msg(r.error || "Couldn't save the folders");
-    msg(list.length ? "Saved. Reading the folder…" : "Saved: back to the brain's B-roll library.", true);
+    msg(list.length ? "Saved. Reading the folder…" : "Saved: no folders now", true);
     MED.shell = null; await loadSetup(); clearTimeout(setupTimer); setupTimer = setTimeout(loadSetup, 4000);
   };
   const cur = () => m.using_default ? [] : m.roots.map(r => r.path);
@@ -1146,6 +1197,10 @@ function drawSetup() {
   $("#hfpadd").onclick = () => add($("#hfpath").value);
   $("#hfpath").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") add($("#hfpath").value); });
   b.querySelectorAll("[data-rm]").forEach(x => x.onclick = () => save(cur().filter((_, i) => i !== +x.dataset.rm)));
+  b.querySelectorAll("[data-rmlib]").forEach(x => x.onclick = async () => {    // the library from settings (2026-12-14): it can go too
+    const r = await api("/api/media/library", { clear: true }).catch(e => ({ ok: false, error: e.message }));
+    if (!r.ok) return msg(r.error || "Couldn't remove it");
+    msg("Removed", true); MED.shell = null; loadSetup(); });
   if (m.roots.some(r => r.building)) {   // a folder is still being read: look again, but never over what's being typed
     clearTimeout(setupTimer);
     const again = () => { const a = document.activeElement; if (a && b.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { setupTimer = setTimeout(again, 3000); return; } loadSetup(); };

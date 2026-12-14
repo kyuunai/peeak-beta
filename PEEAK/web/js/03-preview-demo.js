@@ -46,7 +46,7 @@ function demoCooking() {
   if (b && (b.state !== "done" || dT() - FR.ansT < 35)) job("demo-b", DJ.b, "build", b.state === "failed" ? { text: "Needs you: no real clip of a gym bag in the library", progress: 0.66, done: true, failed: true }
     : b.state === "done" ? { text: "Built: ready to view", progress: 1, done: true } : { step: Math.min(6, Math.floor(b.p * 6) + 1), of: 6, text: BUILD_STEPS[Math.min(5, Math.floor(b.p * 6))], progress: b.p });
   if (t >= 15 && t < 80) job("demo-r", DJ.r, "fix", t < 35 ? { text: `Waiting for the comments to settle · ${Math.ceil(35 - t)} s`, progress: null }
-    : t < 70 ? { step: Math.min(5, Math.floor((t - 35) / 35 * 5) + 1), of: 5, text: FIX_STEPS[Math.min(4, Math.floor((t - 35) / 35 * 5))], progress: (t - 35) / 35 } : { text: "Fix ready: watch it, then Approve & post", progress: 1, done: true });
+    : t < 70 ? { step: Math.min(5, Math.floor((t - 35) / 35 * 5) + 1), of: 5, text: FIX_STEPS[Math.min(4, Math.floor((t - 35) / 35 * 5))], progress: (t - 35) / 35 } : { text: "Fix ready: watch it, then export it", progress: 1, done: true });
   return { items };
 }
 function demoNotes() {
@@ -55,7 +55,7 @@ function demoNotes() {
   add(2, "2 new jobs", "DEMO-201 and DEMO-202 landed in Notion: peeak. starts building them", "info", false);
   add(15, "DEMO-187 is In Revision", "3 comments from a strategist: peeak. waits for them to settle, then fixes it", "info", false);
   add(60, "DEMO-201 is built", "Ready to view in peeak. · 2 decided for you", "done", true);
-  add(70, "Fix ready · DEMO-187", "3 notes fixed in V1. Watch it in peeak., then Approve & post", "done", true);
+  add(70, "Fix ready · DEMO-187", "3 notes fixed in V1. Watch it in peeak., then export it", "done", true);
   add(70, "DEMO-202 needs you", "No real clip of a gym bag in the library: answer in Standing answers (or on your phone)", "ask", true);
   if (FR.ansT) add(FR.ansT + 25, "DEMO-202 is built", "Ready to view in peeak.", "done", true);
   return { items: ev.sort((x, y) => x.id.localeCompare(y.id)), newest: ev.length ? ev.map(e => e.id).sort().pop() : null, errors: [] };
@@ -116,7 +116,7 @@ function frShape(path, d) {
   if (p === "/api/setup" && d && d.checks) {
     for (const c of d.checks) {
       if (/Claude sign-in/i.test(c.name)) Object.assign(c, FR.signed ? { ok: true, detail: "Signed in (preview)", action: null } : { ok: false, detail: "Not signed in yet · peeak.'s job list, fixes and builds need it", action: "claude_signin" });
-      else if (/Media folders/i.test(c.name)) Object.assign(c, FR.broll ? { ok: true, detail: FR.broll } : { ok: false, detail: "No media folder yet" });
+      else if (/B-roll folders/i.test(c.name)) Object.assign(c, FR.broll ? { ok: true, detail: FR.broll } : { ok: false, detail: "No media folder yet" });
       else if (/Pics\.io key/i.test(c.name)) Object.assign(c, { ok: false, detail: "No Pics.io key on this PC" });
       else if (/Claude for/i.test(c.name)) Object.assign(c, { ok: false, detail: "Not listening (that tab isn't open)" });
     }

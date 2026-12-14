@@ -1,7 +1,8 @@
 r"""peeak. reads Notion itself, through Notion's own MCP server (mcp.notion.com), signed in as the editor (2026-11-26, the
 user: "a fix that doesn't involve api keys for notion, since im not an admin"). The same access and the same query tool the
 Claude Notion connector uses, without a Claude run in between: a read takes a second or two, costs no Claude usage and keeps
-going when Claude's usage limit is hit. Read-only: peeak. only ever calls notion-query-data-sources.
+going when Claude's usage limit is hit. Read-only: peeak. only ever calls READ_TOOLS (the job rows; since 2026-12-14 also the
+editor's name and the job boards' views, so a friend with no admin and no Claude Notion connector still gets set up).
 
 Sign-in is standard OAuth 2.1 with PKCE: peeak. registers itself as a public client, opens Notion's consent page in the
 browser, and Notion sends the browser back to /api/notion/mcp/callback on this PC. The tokens are kept in
@@ -15,6 +16,7 @@ BASE = "https://mcp.notion.com"
 MCP_URL = BASE + "/mcp"
 PROTOCOL = "2025-06-18"
 TOOL = "notion-query-data-sources"
+READ_TOOLS = (TOOL, "notion-get-users", "notion-search", "notion-fetch")   # call() refuses every other tool
 _LOCK = globals().get("_LOCK") or threading.RLock()
 _PENDING = globals().get("_PENDING") or {}           # state -> {verifier, redirect, at}: sign-ins started in this run
 _SESSION = globals().get("_SESSION") or {"id": None}
@@ -194,7 +196,10 @@ def _session(tok):
 
 def call(name, arguments):
     """One tool call; the text the tool answered (what the Claude connector hands Claude). A dropped session or an expired
-    token is fixed once, then the call is tried again. A failure is kept for Setup (last_error, failing_since)."""
+    token is fixed once, then the call is tried again. A failure is kept for Setup (last_error, failing_since). Only READ_TOOLS:
+    peeak. never changes anything in Notion."""
+    if name not in READ_TOOLS:
+        raise ValueError(f"peeak. only reads Notion: {name} isn't one of its read tools")
     try:
         return _call(name, arguments)
     except Exception as e:

@@ -926,6 +926,12 @@ for tid, tname in TIMELINES:
             if p and not EMOJI_DIR.search(p):
                 add("FAIL", "emoji-ios", tname, st(s), f"emoji {os.path.basename(p)} isn't from the iOS EMOJI library", "use the iOS PNG from MANLY CONTENTS\\09 POP-UPS & GRAPHICS\\EMOJI")
     names = [st(c) for c in caps if re.search(r"\bmanly\b", txt(c), re.I)]  # item 3: the VO names Manly here first
+    if CUT and WSRC:   # CR-105 (2026-12-14): hooks with no captions (a printed post) name Manly in the VO itself: the cut's
+        # own word "Manly" (cut_words.json, on the A-ROLL clip that plays it) counts as much as a caption holding it
+        _ar = [(s["target_timerange"]["start"] / 1e6, s["target_timerange"]["duration"] / 1e6,
+                (s.get("source_timerange") or {"start": 0})["start"] / 1e6, s.get("speed", 1.0) or 1.0) for x in by("A-ROLL") for s in x["segs"]]
+        names += [a + (ws - s0) / sp for wn, ws in WSRC if wn == "manly" and ws is not None
+                  for a, n, s0, sp in _ar if s0 - 1e-4 <= ws < s0 + n * sp - 1e-4]
     FIRST_MANLY[tname] = min(names) if names else None
     if HOOK_TL.fullmatch(tname):                                             # named inside the hook itself (before its text ends)
         HOOK_NAMED[tname] = bool(names) and min(names) < hook_f / FPS

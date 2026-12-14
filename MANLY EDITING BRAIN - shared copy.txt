@@ -184,7 +184,7 @@ studio.fast_lane_max_f = 6                          # the most frames a fast-lan
 studio.fast_lane_auto_max_f = 12                    # the most frames quick_fix.py --trim ...=auto gives back; @-targets on B-ROLL edges have no frame cap (PR-STUDIO-04)
 studio.popup_fit_pct = 70                           # quick_fix --add: a pop-up picture fits inside the 4:5 area at this % of its width or height, centred (PR-STUDIO-04; 2026-11-25)
 studio.scoped_qa = true                             # revision rounds: the strategist and the quality checker check what project_diff says changed plus the gate's whole-project checks; false = full reviews (PR-STUDIO-01)
-studio.checks = peeak. Setup (engine.json checks: thorough | balanced | fastest; default thorough)   # reviews per round, read with tools\job_limits.py checks: thorough = strategist + quality checker every round; balanced = builds full, the user's own notes get the fast lane or the editor + gate + quality checker, no strategist; fastest = the gate only. The gate runs at every level (PR-STUDIO-01 step 8; user 2026-11-23, chose Thorough)
+studio.checks = peeak. Setup ▸ Checks (engine.json checks: express | thorough; default thorough; balanced and fastest from before read as express)   # reviews per round, read with tools\job_limits.py checks: thorough = strategist reviews + the final QA, which also goes frame by frame for anomalies and re-checks after each fix; express = no strategist rounds, the gate + ONE quality-checker pass. The gate runs at every level (PR-STUDIO-01 steps 8 and 13; user 2026-11-23 chose Thorough; 2026-12-14 Express / Thorough)
 # --- debug mode ---
 brain.mode = debug                                  # normal | debug: every change logged, GitHub syncs to debug.branch (PR-DEBUG-01)
 debug.branch = "debug"                              # the GitHub branch debug syncs go to; main keeps the stable snapshot (PR-DEBUG-01)
@@ -1500,11 +1500,17 @@ Do:        1. Roles. This session is the PRODUCER: it talks to the user, does in
               fixed, no silent skips, every new clip checked on every frame, the user's own word first, CapCut closed.
            13. Check level (user 2026-11-23: "is there any way to make it faster? like lesser checks? or an optional toggle
               in the setup to turn on/off the gate checks everytime?"; they chose Thorough). Before each round's reviews
-              read tools\job_limits.py checks: thorough = step 8 as written; balanced = builds as written, the user's own
-              notes the fast lane (PR-STUDIO-04) or the editor + the gate + the quality checker, no strategist;
-              fastest = the gate only (no agent reviews). Revision fix rounds at every level (user 2026-11-25: "Drop
-              them for speed"): no strategist, and the quality checker only when the editor agent changed the project
-              (PR-STUDIO-04 step 7). The machine gate runs at every level. Whatever the level, a
+              read tools\job_limits.py checks (Setup ▸ Checks, 2026-12-14, the user: "express generation where the checkers
+              will only do 1 check for QA, then we have the thorough one, where it checks it thoroughly for any anomalies"):
+              thorough (default) = step 8 as written, and in its final QA the quality checker also goes through every
+              timeline frame by frame for anomalies (black or frozen frames, flashes and stray frames, jump cuts, audio
+              pops, clipping, dropouts and silence gaps, lip-sync drift, captions off-screen, overlapping or cut off, a
+              clip at the wrong scale or aspect, missing or offline media), checking again after each fix until it passes;
+              express = no strategist review rounds: the gate and ONE quality-checker pass, fix what that pass FAILs, no
+              second round (balanced and fastest from before read as express). Revision fix rounds at every level (user
+              2026-11-25: "Drop them for speed"): no strategist, and the quality checker only when the editor agent
+              changed the project (PR-STUDIO-04 step 7); thorough adds its frame-by-frame sweep to fix rounds only when
+              peeak.'s fast revisions are off. The machine gate runs at every level. Whatever the level, a
               note PR-STUDIO-04 can map to quick_fix.py fixes takes the fast lane first: the producer writes it, no
               editor agent (2026-11-23: four 2-5 frame notes went through the editor at 15-27 min each).
            12. Live progress (user 2026-11-23: "let peeak. track it automatically, no delays, no waiting time or guessing
@@ -3469,6 +3475,10 @@ L7.6 DEBUG LOG (PR-DEBUG-01: one line per change while brain.mode is debug; when
 2026-12-05 03:10 | PEEAK\review_server.py (safe_project, _is_link), in the installed copy (Desktop\peeak\PEEAK) and BETA-01\PEEAK; previews\Batch 44_CR-108 AI v1 (a junction to D:\LAPTOP STORAGE\peeak previews\) | a previews\<project> folder that is itself a link (junction or symlink) may live outside previews\, so an AI job's preview copies stay on PHAT BOI; anything else outside previews\ is still refused; /media/ still serves only an .mp4 right in that folder | CR-108's preview (5 hooks, about 540 MB) got 404 from a PHAT BOI junction; user: "how about let peeak be able to acces the phat boi drive instead of copying everything into the laptop"; check.py ALL PASS (551 tests), live reload served H1-H5; the release is passed to the session that owns it | yes
 2026-12-05 12:10 | PEEAK\peeak_ai.py (finished), BETA-01\PEEAK and the installed copy; the installed review_server.py safe_project fix put back | /api/ai/finished takes the newest folder of the job's batch with FULL videos, before the folder on record, and saves it as the job's folder | CR-108 v2 (DEC WORKS) was recorded with v1's NOV WORKS files; user: "Yes, fix it"; peeak. restarted at 11:55 and the installed copy came back without the 03:10 fix (both CR-108 previews 404 until it was put back); check.py ALL PASS on both copies; both changes need the next release to survive a restart | yes
 2026-12-05 22:06 | BETA 0.05 L6.1, STRATEGISTS\ | strategist notes: weekly sweep read 543 shares, 2076 new comments | PR-REVISION-04 step 4 | yes
+2026-12-14 11:00 | tools\render_job.py (texts) | a texts item whose preset has no background box (caption_system9) now places its edge (edge l/r + margin) by the text picture itself instead of being centred | CR-105 build: the hooks' printed dark-post lines are left-aligned at x 170 like the reference | undecided
+2026-12-14 11:00 | tools\qc_project.py (FIRST_MANLY, gate item manly-early) | the first 'Manly' also counts from the VO's own words (cut_words.json mapped onto the A-ROLL clip that plays it), not only from CAPTIONS text | CR-105 build: its hooks have no captions (a printed post), so every product shot before the VO's 'Manly' would have been missed or flagged against the wrong moment | undecided
+2026-12-14 11:08 | tools\quick_fix.py (--set scale / capcut.x / capcut.y; new static_kf) | a clip whose scale or position keyframes all hold one value (the builder gives every clip still keyframes) may now be --set: every keyframe takes the new value; a real move still stops the fix | CR-105 build: the hooks' 4:3 clips had to be scaled and placed into the post window, refused for 'scale keyframes' that move nothing | undecided
+2026-12-14 16:30 | L1 studio.checks; PR-STUDIO-01 step 13; tools\job_limits.py (_checks) | Setup ▸ Checks is Express (no strategist rounds, the gate + one quality-checker pass) or Thorough (default: step 8 + a frame-by-frame anomaly sweep in the final QA, re-checked after fixes); balanced / fastest read as express; peeak.'s engine builds get the same text (peeak_engine.checks_text)
 
 ======================================================================
 L8  ARCHIVE

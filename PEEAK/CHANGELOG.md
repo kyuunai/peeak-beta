@@ -2,6 +2,18 @@
 
 The version is in `VERSION`; the start screen and `/api/build` show it. Newest first. The 🍃 in peeak.'s bottom-left corner shows the short version (`changelog.json`: new, adjusted, fixed).
 
+## 1.0.29 (2026-12-14)
+
+- **Ready for friends** (user: "simpler setup ... Notion without admin keys ... B-roll empty ... remove Frame.io posting ... live Control ... Notion's new Strategist Review / Lead Editor Review"):
+  - **Setup in 5 steps:** Claude, **Connect Notion** (Notion's own sign-in, signed in as you: no admin, no key), "Who are you on Notion?", where B-roll comes from (Pics.io recommended, or a folder), phone pings. Finding you and your job boards now reads Notion directly (`peeak_notion_mcp`, read tools only), with Claude as the fallback. The Frame.io step is gone. A 1.0.28 wizard in progress keeps its place.
+  - **B-roll starts empty on a new PC:** no Z: library and no drive scan. **Setup ▸ B-roll** holds the source (Pics.io or a folder), your folders (each with Remove) and the Pics.io key (saved to the Desktop file the tools read; it is never shown again).
+  - **Frame.io posting is out:** no more Approve & post; Batch export no longer opens Frame.io. Reading Frame.io comments for revisions stays.
+  - **Control clears itself:** a stopped build or fix leaves Control once Notion moves the job on (or it leaves your boards), a request a Claude tab took and went quiet on says so after 6 h and leaves after a day, and Control refreshes the moment the job list or a ping changes.
+  - **Notion's review statuses:** Home has **Lead Editor Review** and **Strategist Review** tabs (the old "In Review" counts as Strategist Review); Pending counts as being worked on.
+  - **Setup ▸ Checks:** **Express** (one quality check, no strategist rounds) or **Thorough** (strategist reviews, then a frame-by-frame anomaly check, re-checked after fixes; the default). The old "Checks per round" setting was never passed to peeak.'s own builds: this one is. Balanced / Fastest from before count as Express.
+  - **Cleaner player:** a round play button, the frame steps as one pair, the time over the length, speeds as 1× etc.; the guide words show only while the pointer is on the picture; the routine "Jobs running" banner and the 🍃 stay off the player (warnings still show) and the cooking pill no longer covers the track bar.
+- Tests: `tests\test_friend_pc.py` (NotionMcp, Broll, ControlFresh, Statuses, Checks, Player).
+
 ## 1.0.28 (2026-12-11)
 
 - **peeak. works on a friend's PC without the author's folders** (user: "everytime my friends install peeak, it looks for those folder even though my friends dont have those"):

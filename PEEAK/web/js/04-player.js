@@ -195,7 +195,8 @@ function update(f) {
   f = f ?? curFrame();
   $("#tc").textContent = tcOf(f, fps());
   $("#ntc").textContent = tcOf(rangeIn ?? f, fps()) + (rangeOut != null ? " → " + tcOf(rangeOut, fps()) : "");
-  $("#fr").textContent = `frame ${f} / ${T().frames - 1}`;
+  $("#fr").textContent = "/ " + tcOf(T().frames - 1, fps());          // the length; the frame number is its tooltip and H's readout
+  $("#fr").title = `frame ${f} of ${T().frames - 1}`;
   $("#range").textContent = rangeIn != null ? `range ${tcOf(rangeIn, fps())}${rangeOut != null ? " → " + tcOf(rangeOut, fps()) : " → …"}` : "";
   const rows = [];
   for (const i of itemsAt(f)) {
@@ -692,6 +693,10 @@ function drawShape(g, s, W, H) {
   }
   p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke();
 }
+// the guides' words ("4:5 frame", "caption max", the app zones) show only while the pointer is on the picture: the lines stay
+// (cleaner player, 2026-12-14, the user: "improve the UI interface inside the player")
+let OVHOVER = false;
+["mouseenter", "mouseleave"].forEach(t => $("#vwA").addEventListener(t, () => { OVHOVER = t === "mouseenter"; if (P && $("#guides").value !== "off") drawOverlay(curFrame()); }));
 function drawOverlay(f) {
   if (!P) return;
   const [W, H, dpr] = sizeOverlay(), g = ov.getContext("2d");
@@ -699,19 +704,22 @@ function drawOverlay(f) {
   const mode = $("#guides").value;
   if (mode !== "off" && SET) {
     const [cw, ch] = SET.canvas, y0 = SET.safe_y[0] / ch * H, y1 = SET.safe_y[1] / ch * H;
-    g.fillStyle = "rgba(0,0,0,.32)"; g.fillRect(0, 0, W, y0); g.fillRect(0, y1, W, H - y1);
-    g.setLineDash([6, 4]); g.strokeStyle = "rgba(255,255,255,.85)"; g.lineWidth = 1;
+    g.fillStyle = "rgba(0,0,0,.22)"; g.fillRect(0, 0, W, y0); g.fillRect(0, y1, W, H - y1);
+    g.setLineDash([6, 4]); g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 1;
     g.beginPath(); g.moveTo(0, y0); g.lineTo(W, y0); g.moveTo(0, y1); g.lineTo(W, y1); g.stroke();
     const cx0 = (cw - SET.caption_max) / 2 / cw * W, cx1 = (cw + SET.caption_max) / 2 / cw * W;
-    g.setLineDash([2, 4]); g.strokeStyle = "rgba(60,207,192,.8)";
+    g.setLineDash([2, 4]); g.strokeStyle = "rgba(60,207,192,.55)";
     g.beginPath(); g.moveTo(cx0, y0); g.lineTo(cx0, y1); g.moveTo(cx1, y0); g.lineTo(cx1, y1); g.stroke(); g.setLineDash([]);
-    g.font = "10px Segoe UI"; g.fillStyle = "rgba(255,255,255,.9)";
-    g.fillText(`4:5 frame · hook box top ≥ ${SET.hook_top_min} px`, 6, y0 - 4); g.fillText("4:5 frame", 6, y1 + 12);
-    g.fillStyle = "rgba(60,207,192,.9)"; g.fillText(`caption max ${SET.caption_max} px`, cx0 + 3, y1 - 6);
+    g.font = "10px Segoe UI";
+    if (OVHOVER) {
+      g.fillStyle = "rgba(255,255,255,.9)";
+      g.fillText(`4:5 frame · hook box top ≥ ${SET.hook_top_min} px`, 6, y0 - 4); g.fillText("4:5 frame", 6, y1 + 12);
+      g.fillStyle = "rgba(60,207,192,.9)"; g.fillText(`caption max ${SET.caption_max} px`, cx0 + 3, y1 - 6);
+    }
     for (const [name, x0, zy0, x1, zy1] of (ZONES[mode] || [])) {
       g.fillStyle = "rgba(255,59,48,.18)"; g.fillRect(x0 * W, zy0 * H, (x1 - x0) * W, (zy1 - zy0) * H);
       g.strokeStyle = "rgba(255,59,48,.7)"; g.strokeRect(x0 * W + .5, zy0 * H + .5, (x1 - x0) * W - 1, (zy1 - zy0) * H - 1);
-      g.fillStyle = "rgba(255,180,170,.95)"; g.fillText(name + " (approx.)", x0 * W + 4, zy0 * H + 12);
+      if (OVHOVER) { g.fillStyle = "rgba(255,180,170,.95)"; g.fillText(name + " (approx.)", x0 * W + 4, zy0 * H + 12); }
     }
   }
   if (selNote) {

@@ -12,7 +12,7 @@ A missing or unreadable value falls back to its default (max_jobs 2, prep_max 3)
 jobs.prep_max point here; PR-INTAKE-02 step 1, PR-INTAKE-05 step 1 and PR-BUILD-04 step 6 read it.
 
 usage: job_limits.py            print {"max_jobs": n, "prep_max": n, "checks": level, "source": path}
-       job_limits.py max_jobs   print just that number (or prep_max, or checks: thorough | balanced | fastest,
+       job_limits.py max_jobs   print just that number (or prep_max, or checks: express | thorough,
                                 or auto_prep: true | false, whether peeak. preps new clip jobs itself,
                                 or broll_source: picsio | folder)
 Read-only.
@@ -44,6 +44,12 @@ def _from_api():
         return None, None
 
 
+def _checks(raw):
+    """Setup ▸ Checks (2026-12-14): express | thorough (default); balanced and fastest from before read as express."""
+    lvl = str((raw or {}).get("checks", "thorough") or "").strip().lower()
+    return "express" if lvl in ("express", "balanced", "fastest") else "thorough"
+
+
 def limits():
     raw, src = _from_api()
     if raw is not None:
@@ -65,8 +71,7 @@ def limits():
     # they chose Thorough): thorough = strategist + quality checker every round (today's way); balanced = builds full,
     # the user's own notes fast lane / editor + gate + quality checker, no strategist; fastest = the gate only. The
     # machine gate (qc_project.py) runs at every level.
-    lvl = str(raw.get("checks", "thorough")).strip().lower()
-    out["checks"] = lvl if lvl in ("thorough", "balanced", "fastest") else "thorough"
+    out["checks"] = _checks(raw)
     # peeak. preps new clip jobs itself when this is on (Setup > Jobs, default on; user 2026-11-23: "whenever Peak gets a
     # job that is not AI, automatically download all the files of that job ... Prep it"): the new-job check then only
     # reports new jobs and leaves the prep to peeak. (PR-INTAKE-05 step 1)

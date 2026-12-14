@@ -181,14 +181,6 @@ function drawEngine(e) {
       <div class="hsetrow hsetpair"><span class="hsp"><span>Start up to</span>${num("hemax", s.max_jobs || 2, 1, 10)}<span>jobs at once</span></span>
         <span class="hsp"><span>Prep up to</span>${num("heprep", s.prep_max || 3, 1, 10)}<span>new jobs at once</span></span></div>
       <div class="muted" style="font-size:12px;margin:4px 0 0 39px">Both 1–10. Starting covers peeak.'s own builds and Start job; prepping is downloading and getting new jobs ready as they land.</div>
-      <div class="hsetrow"><span>Checks per round</span><select id="hechecks" style="flex:1;min-width:220px">
-        ${[["thorough", "Thorough: the strategist and the quality checker on every round"], ["balanced", "Balanced: full checks on new builds; your notes get the fast lane, or the editor, the gate and a quality check (no strategist)"], ["fastest", "Fastest: the gate only, no reviews"]]
-          .map(([k, t]) => `<option value="${k}"${(s.checks || "thorough") === k ? " selected" : ""}>${t}</option>`).join("")}</select></div>
-      <div class="muted" style="font-size:12px;margin:2px 0 0 39px">The machine gate always runs.</div>
-      <div class="hsetrow"><span>B-roll mainly from</span><select id="hebroll" style="flex:1;min-width:220px">
-        ${[["picsio", "Pics.io: the newest uploads first"], ["folder", "Your media folders (Media folders above; none chosen: the B-roll library)"]]
-          .map(([k, t]) => `<option value="${k}"${(s.broll_source || "picsio") === k ? " selected" : ""}>${t}</option>`).join("")}</select></div>
-      <div class="muted" style="font-size:12px;margin:2px 0 0 39px">Builds and fixes pick from here first; the other one is the fallback when nothing here fits a line.</div>
       ${+s.test_next_after > 0 ? `<div class="hsetrow" style="color:var(--accent)">🧪 Test armed: the next new clip job that lands builds here in the background (that one job only)</div>` : ""}</div>
     <div class="hset"><div class="hseth">🔁 Revisions</div>
       ${tog("auto_revisions", "Fix revisions by themselves", `when a job turns "In Revision" and its Frame.io comments have been quiet for ${s.revision_wait_min || 7} minutes`)}
@@ -239,8 +231,8 @@ function drawEngine(e) {
     st.upload_mode = $("#heup").value; st.notion_every_min = Math.max(1, Math.min(60, parseInt($("#henot").value, 10) || 1));
     st.review_url = $("#herev").value.trim();
     st.downloads_dir = $("#hedl").value.trim();   // the Claude tabs' names: Setup ▸ Claude for clip jobs / AI ads (09-home.js)
-    st.checks = $("#hechecks").value || "thorough";
-    st.broll_source = $("#hebroll").value || "picsio";
+    // checks: Setup ▸ Checks (09-home.js, 2026-12-14)
+    // broll_source: Setup ▸ B-roll (09-home.js, 2026-12-14)
     st.cache_keep_days = Math.max(1, Math.min(60, parseInt($("#hecache").value, 10) || 7));
     st.night_from = $("#hen1").value || "23:00"; st.night_to = $("#hen2").value || "07:00";
     st.night_max_jobs = Math.max(1, Math.min(10, parseInt($("#henmax").value, 10) || 3));
@@ -339,17 +331,7 @@ api("/api/engine").then(e => setTabs(e.settings)).catch(() => {});
 })();
 // ---------- Approve & post (Manual upload, ENGINE_PLAN.md section 4) ----------
 let POST_REVIEW = "";   // Manly Review's link (Setup ▸ Background), read when Approve & post starts
-$("#postbtn").onclick = async () => {
-  if (!projName) return;
-  const hooks = (typeof P !== "undefined" && P && P.timelines ? (P.order || Object.keys(P.timelines)) : []).filter(t => /^H\d+$/i.test(t));
-  POST_REVIEW = await api("/api/engine").then(e => (e.settings || {}).review_url || "").catch(() => "");
-  if (!confirm(`Approve & post ${verLabel(projName)}?\n\npeeak. waits while you export ${hooks.join(", ") || "every hook"} in CapCut, one after another (Ctrl+M, any name or folder). Each is named <Notion name>_H1… and filed in the job's folder.`
-    + (POST_REVIEW ? " Then run them through Manly Review and fix every Required note before Frame.io." : "")
-    + ` Then the folder and your Frame.io project open so you can drag them in.`)) return;
-  const r = await api("/api/post", { project: projName }).catch(e => ({ error: e.message }));
-  if (r.error) return toast("Approve & post: " + r.error, 5000);
-  pollJobs();
-};
+// (Approve & post was taken out 2026-12-14, the user: "really buggy"; Batch export below exports and names the videos)
 // ---------- Batch export (user, 2026-11-23: "Batch export first"; bulk uploads before December) ----------
 // Pick the finished jobs (and their hooks), then export them in CapCut one job after another; peeak. names and files every
 // hook as <Notion name>_H1…, then opens your Frame.io project once. Uploaded per job (or all) marks the posted dates.

@@ -29,7 +29,8 @@ ONE_PING_S = 180   # one ping per fix round (2026-11-21): the same round's secon
 SAME_NEWS_S = 180  # 2026-11-26 app.log: Claude's line and the engine's for the same news, 20 s-2.5 min apart, both rang
                    # ("Job ready" + "is built", "Claude needs you" + "needs you", "Prepped" twice): one ping per job and kind
 NEWS_KIND = {"warn": "done"}   # "is built" with a QA note is a warn after Claude's "Job ready" (done): the same news
-TABS = {"new": "New", "doing": "Working on", "review": "In Review", "revision": "Revisions", "upload": "Ready for upload",
+TABS = {"new": "New", "doing": "Working on", "review": "In Review", "lead_review": "Lead Editor Review", "strat_review": "Strategist Review",
+        "revision": "Revisions", "upload": "Ready for upload",
         "uploaded": "Uploaded"}
 WHAT = {"start_job": "Start job", "start_ai_job": "AI ad", "job_tab": "Job tab", "ai_clip": "AI clip", "setup": "Setup check", "refresh_jobs": "Job list refresh",
         "picsio_search": "Pics.io search"}
@@ -363,8 +364,9 @@ def det_jobs(ctx, prev):
             continue
         if k == "doing":
             ev.append({"level": "start", "job": code, "title": f"Working on · {code}", "text": t})
-        elif k == "review":
-            ev.append({"level": "info", "job": code, "title": f"In review · {code}", "text": "With the reviewer now."})
+        elif k in ("review", "lead_review", "strat_review"):
+            ev.append({"level": "info", "job": code, "title": f"{TABS.get(k, 'In review')} · {code}",
+                       "text": "With the lead editor now." if k == "lead_review" else "With the strategist now."})
         elif k == "revision" and not j["fio"]:              # Frame.io comments say it themselves (det_frameio)
             ev.append({"level": "new", "job": code, "title": f"Revision needed · {code}", "text": "Its Notion status asks for a revision."})
         elif k == "upload":

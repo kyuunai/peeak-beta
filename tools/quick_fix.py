@@ -699,6 +699,20 @@ def fix_remove(P, spec, log):
     return [f"track:{tname}"]
 
 
+def static_kf(s, props, value):
+    """CR-105 (2026-12-14): the builder gives every clip keyframes, even a still framing (every value the same). Those
+    don't move anything, so --set may change them all to the new value: True when it did. A real move (values that
+    differ) is left alone (False) and still stops the fix."""
+    lists = [x for x in s.get("common_keyframes") or [] if x.get("property_type") in props]
+    vals = {round(float(kv["values"][0]), 9) for x in lists for kv in x.get("keyframe_list") or []}
+    if len(vals) > 1:
+        return False
+    for x in lists:
+        for kv in x.get("keyframe_list") or []:
+            kv["values"] = [value]
+    return True
+
+
 def fix_set(P, spec, log):
     left, val = spec.split("=", 1)
     tls, tname, sel, field = left.split(":", 3)
@@ -717,16 +731,20 @@ def fix_set(P, spec, log):
             f = field.strip()
             if f in ("capcut.x", "capcut.y", "clip.transform.x", "clip.transform.y"):
                 ax = f[-1]
-                if ("KFTypePositionX" if ax == "x" else "KFTypePositionY") in kf:
-                    raise Stop(f"{n} {tname} #{k} has position keyframes: move it in CapCut or through the editor")
                 tv = float(v) / ((CW if ax == "x" else CH) / 2) if f.startswith("capcut.") else float(v)
+                if ("KFTypePositionX" if ax == "x" else "KFTypePositionY") in kf:
+                    if not static_kf(s, ["KFTypePositionX" if ax == "x" else "KFTypePositionY"], tv):
+                        raise Stop(f"{n} {tname} #{k} has position keyframes: move it in CapCut or through the editor")
+                    log.append(f"{n} {tname} #{k}: static position keyframes ({ax}) -> {tv:.6f}")
                 old = clip.setdefault("transform", {}).get(ax)
                 clip["transform"][ax] = tv
                 log.append(f"{n} {tname} #{k}: transform.{ax} {old} -> {tv:.6f}" + (f" (CapCut {ax.upper()} {v})" if f.startswith("capcut.") else ""))
                 scope.add(f"place:{tname}")
             elif f == "scale":
                 if kf & {"KFTypeScaleX", "KFTypeScaleY"}:
-                    raise Stop(f"{n} {tname} #{k} has scale keyframes: change it in CapCut or through the editor")
+                    if not static_kf(s, ["KFTypeScaleX", "KFTypeScaleY"], float(v)):
+                        raise Stop(f"{n} {tname} #{k} has scale keyframes: change it in CapCut or through the editor")
+                    log.append(f"{n} {tname} #{k}: static scale keyframes -> {float(v)}")
                 old = dict(clip.get("scale") or {})
                 clip["scale"] = {"x": float(v), "y": float(v)}
                 log.append(f"{n} {tname} #{k}: scale {old} -> {float(v)}")

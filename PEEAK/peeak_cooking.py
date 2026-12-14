@@ -17,6 +17,7 @@ import glob, json, os, re, time
 
 KEEP_DONE_S = 20                       # a finished entry stays this long, so the page sees it finish and the pot settles
 STALE_S = 6 * 3600                     # notes untouched this long aren't running (a session that stopped long ago)
+TAKEN_STALL_S, TAKEN_HIDE_S = 6 * 3600, 24 * 3600      # a taken request with no word from its tab (2026-12-14)
 REQ_KINDS = {"start_job": "Start job", "start_ai_job": "AI ad", "job_tab": "Job tab", "ai_clip": "AI clip", "setup": "Setup check"}
 STEPS = ["Reading the notes", "Fixing in CapCut", "Sync and join checks", "Rendering previews", "Replying"]
 
@@ -441,6 +442,13 @@ def requests(requests_dir, now, feed=None):
             elif ts_ == "running" and (r.get("tab") or {}).get("name"):
                 text = f"Claude is on it in tab “{r['tab']['name']}”" + (f", under your “{r['mother']}” tab" if r.get("mother") else "")
                 taken = ts(r.get("running_at")) or taken     # its clock starts when the tab starts, not when the card went up
+            if not hold:                       # a tab that took it and went quiet (2026-12-14): "stalled" after 6 h, gone after 24 h
+                quiet = now - max(taken, ts(r.get("updated_at")) or 0)
+                if quiet > TAKEN_HIDE_S:
+                    continue
+                if quiet > TAKEN_STALL_S:
+                    stalled = round(quiet / 60)
+                    text = f"No word from Claude for {round(quiet / 3600)} h: is its tab still on it? (it leaves Control after a day)"
         elif r["kind"] == "start_job" and st == "done" and code:   # the brief is written; the build cooks on until Claude says it's ready
             s = build_state(feed, code, taken, ts(r.get("done_at")) or 0, now, r.get("reply") or "the brief is written", job.get("title"))
             if s is None:

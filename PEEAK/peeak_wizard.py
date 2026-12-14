@@ -11,7 +11,8 @@ Now the page draws the setup from this state and writes every change to it as it
 - name, fio, broll: what's typed in the name, Frame.io and B-roll boxes (drafts, kept while you type)
 - picked: the Notion person confirmed as you (saved as the editor only on your yes); prev: the editor before that, which
   "not you?" puts back (or clears)
-- signed, fio_ok, broll_ok, tg_ok: what's done, for the summary
+- signed, fio_ok, broll_ok, tg_ok, notion_ok: what's done, for the summary; bsrc: the B-roll choice (picsio | folder)
+- steps5: the step number counts the 5-step setup of 1.0.29 (without it, a 1.0.28 step number is moved over)
 - finished: when "Open peeak." was pressed; login: the editor id this PC logged in as (any port)
 It lives in %APPDATA%\peeak\setup_wizard.json, so each peeak. profile has its own (peeak_profile.py). No tokens or keys.
 """
@@ -20,8 +21,8 @@ import json, os, threading, time
 APPDATA = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "peeak")
 FILE = os.path.join(APPDATA, "setup_wizard.json")
 _LOCK = globals().get("_LOCK", threading.Lock())      # kept across a reload (_fresh)
-TEXT = {"name": 120, "fio": 400, "broll": 400, "login": 64, "finished": 32}
-FLAGS = ("active", "auto", "signed", "fio_ok", "broll_ok", "tg_ok")
+TEXT = {"name": 120, "fio": 400, "broll": 400, "bsrc": 16, "login": 64, "finished": 32}
+FLAGS = ("active", "auto", "signed", "fio_ok", "broll_ok", "tg_ok", "notion_ok", "steps5")   # steps5: the 5-step setup (2026-12-14)
 PEOPLE = ("picked", "prev")
 
 

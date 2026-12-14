@@ -17,7 +17,7 @@ HOME = os.path.expanduser("~")
 CONFIG = os.path.join(HOME, ".claude", "manly-config.json")
 DEFAULT_WORK = os.path.join(HOME, "Desktop", "MANLY WORKS", "GDRIVE CLIPS")
 MEDIA_CFG = os.path.join(os.environ.get("APPDATA") or HOME, "peeak", "media.json")
-OLD_LIBRARY = r"Z:\MANLY CONTENTS"          # the author's PHAT BOI drive: the last place looked, and only when it's there
+OLD_LIBRARY = r"Z:\MANLY CONTENTS"          # the author's PHAT BOI drive: named in messages only, never looked in by itself (2026-12-14)
 # %LOCALAPPDATA%, or the user folder's AppData\Local when a parent process left it out (without it this was a relative path)
 PY312 = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "Programs", "Python", "Python312",
                      "python.exe")
@@ -47,10 +47,13 @@ def work_root():
     return work
 
 
-def _save_config(**changes):
-    """Write keys into manly-config.json, keeping every other key; atomic, and patient with a reader holding the file."""
+def _save_config(_drop=(), **changes):
+    """Write keys into manly-config.json, keeping every other key (the keys in _drop are taken out); atomic, and patient with a
+    reader holding the file."""
     d = _config()
     d.update(changes)
+    for k in _drop:
+        d.pop(k, None)
     os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
     tmp = f"{CONFIG}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -179,7 +182,7 @@ def library_dir():
 
 
 def media_folders():
-    """The folders chosen in Setup ▸ Media folders (peeak_media.set_folders writes them)."""
+    """The folders chosen in Setup ▸ B-roll ▸ Folders (peeak_media.set_folders writes them)."""
     try:
         with open(MEDIA_CFG, encoding="utf-8-sig") as f:
             fs = (json.load(f) or {}).get("folders") or []
@@ -188,10 +191,17 @@ def media_folders():
     return [os.path.normpath(p) for p in fs if isinstance(p, str) and p.strip()]
 
 
+def clear_library():
+    """Setup ▸ B-roll ▸ Remove on the library from settings (2026-12-14): library_dir and its drive label are taken out of
+    manly-config.json; every other key stays."""
+    _save_config(_drop=("library_dir", "library_drive_label"))
+
+
 def library_roots():
-    """Every folder the B-roll library can be in, existing ones only, in order: library_dir, Setup's media folders, Z:."""
+    """Every folder the B-roll library can be in, existing ones only, in order: library_dir, Setup's media folders. Never Z:
+    by itself any more (2026-12-14, user: "they automatically link to ... one of the folders here in this laptop")."""
     out = []
-    for p in [library_dir()] + media_folders() + [OLD_LIBRARY]:
+    for p in [library_dir()] + media_folders():
         if p and os.path.isdir(p) and os.path.normcase(os.path.normpath(p)) not in {os.path.normcase(x) for x in out}:
             out.append(os.path.normpath(p))
     return out

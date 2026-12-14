@@ -13,7 +13,7 @@ Sources (src):
   lib     the B-roll library on PHAT BOI: MANLY CONTENTS\_LIBRARY_INDEX.csv (tagged, with good-ad use), the folder from
           ~\.claude\manly-config.json library_dir, found by its drive label when the letter changes (peeak_paths); a
           library with no _LIBRARY_INDEX.csv is listed by its file and folder names, like a folder.
-  folder  peeak.'s Setup > Media folders other than the library: a folder's own _LIBRARY_INDEX.csv when it has one, else its
+  folder  peeak.'s Setup > B-roll folders other than the library: a folder's own _LIBRARY_INDEX.csv when it has one, else its
           files by file and folder names (peeak_media's index of that folder).
 Our rules over the lead's:
   - never listed: clips in STANDARDS\library blocklist.json / rejected.json (broll_suggest.banned(), R-BROLL-04), other

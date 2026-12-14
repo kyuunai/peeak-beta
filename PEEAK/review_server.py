@@ -76,7 +76,7 @@ The media bin (roadmap 2c, 2026-11-27; peeak_library.py):
 - /api/library/add (POST) {project, timeline, ref, aroll, every}   Add here: the clip onto B-ROLL over that A-roll clip, V1 in
                  place (quick_fix.py --add --write), then the gate and the changed timelines' previews (libadd_job).
 """
-import argparse, collections, glob, json, math, os, re, shutil, subprocess, sys, threading, time, traceback, uuid
+import argparse, collections, glob, hashlib, json, math, os, re, shutil, subprocess, sys, threading, time, traceback, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote, unquote
 
@@ -1099,11 +1099,7 @@ def batch_job(j):
             item["state"], item["error"] = "failed", res.get("error")
     done = [it for it in j["items"] if it.get("filed")]
     j["result"] = {"ok": bool(done), "jobs": len(done), "hooks": sum(len(it["filed"]) for it in done)}
-    if done:
-        try:
-            open_project_page(engine().settings().get("frameio_project_url"))
-        except Exception:
-            pass
+    # 2026-12-14 (user: "remove the frame.io project ... the automatic posting into frame.io"): no Frame.io page is opened
     j["stage"] = (f"{j['result']['hooks']} video{'s' if j['result']['hooks'] != 1 else ''} from {len(done)} job{'s' if len(done) != 1 else ''} filed: "
                   "open each folder, drag it into that job's Frame.io folder, then press Uploaded") if done else "Nothing was filed"
     j["state"] = "done" if done else "stopped"
@@ -1813,68 +1809,19 @@ for that service exists: {"Notion": true|false, "Google Drive": true|false, "Pic
 "Higgsfield": true|false}"""
 
 
-def find_library():
-    """The B-roll library on this PC: the brain's configured one, else a folder with _LIBRARY_INDEX.csv (or named MANLY
-    CONTENTS) at the root of a drive or one folder down. Each drive gets a few seconds (a sleeping network drive can't hold
-    it up)."""
-    try:
-        r = media().library_root()
-        if r and os.path.isdir(r):
-            return r
-    except Exception:
-        pass
-    import concurrent.futures as cf, string
-
-    def look(drive):
-        root = drive + ":\\"
-        if not os.path.isdir(root):
-            return None
-        for c in (root, os.path.join(root, "MANLY CONTENTS")):
-            if os.path.isfile(os.path.join(c, "_LIBRARY_INDEX.csv")):
-                return c
-        try:
-            for n in sorted(os.listdir(root))[:80]:
-                p = os.path.join(root, n)
-                if os.path.isdir(p) and (os.path.isfile(os.path.join(p, "_LIBRARY_INDEX.csv")) or n.upper() == "MANLY CONTENTS"):
-                    return p
-        except OSError:
-            pass
-        return None
-    ex = cf.ThreadPoolExecutor(8)
-    futs = {ex.submit(look, d): d for d in string.ascii_uppercase if d not in "AB"}
-    found = None
-    try:
-        for f in cf.as_completed(futs, timeout=12):
-            try:
-                v = f.result()
-            except Exception:
-                v = None
-            if v:
-                found = v
-                break
-    except cf.TimeoutError:
-        pass
-    ex.shutdown(wait=False, cancel_futures=True)
-    return found
-
-
 def autosetup_job():
     st = AUTOSET["steps"] = {}
     AUTOSET.update(state="running", started=time.strftime("%Y-%m-%d %H:%M:%S"))
     try:
         a = worker().auth(force=True)
         st["claude"] = {"ok": bool(a.get("signed_in")), "detail": a.get("detail") or ""}
-        st["broll"] = {"state": "running", "detail": "Looking for your B-roll library on this PC's drives…"}
+        # B-roll (2026-12-14, user: "once the setup is being started on a different computer, it has to be empty"): never a
+        # drive scan, never a folder picked for you. Pics.io is the main source unless you choose a folder in Setup ▸ B-roll.
         roots = (media().setup_status(py_exe(), TOOLS, HERE, start_screen().listeners).get("media") or {}).get("roots") or []
-        if any(r.get("ok") for r in roots):
-            st["broll"] = {"ok": True, "detail": f"Already set: {roots[0]['path']}"}
-        else:
-            lib = find_library()
-            if lib:
-                media().set_folders([lib])
-                st["broll"] = {"ok": True, "detail": f"Found and added: {lib}"}
-            else:
-                st["broll"] = {"ok": None, "detail": "No library on this PC: peeak. uses Pics.io and free stock for clips"}
+        src = engine().settings().get("broll_source") or "picsio"
+        mine = [r for r in roots if r.get("ok")]
+        st["broll"] = {"ok": True, "detail": (f"Your folder: {mine[0]['path']}" if src == "folder" and mine else
+                       "Pics.io (your team's library) · a folder on this PC instead: Setup ▸ B-roll")}
         if st["claude"]["ok"]:
             st["connect"] = {"state": "running", "detail": "Checking which connections your Claude has…"}
             res = worker().run(CONN_PROMPT, what="check connections", model="haiku", tools=["ToolSearch"], timeout=150,
@@ -1890,15 +1837,16 @@ def autosetup_job():
                              "detail": (f"Connected: {', '.join(have)}" if have else "None found") + (f" · not on this Claude account: {', '.join(miss)}" if miss else "")}
         else:
             st["connect"] = {"ok": None, "detail": "Waits for the Claude sign-in"}
-        # the Notion job boards' views (2026-12-11): found here, so no Claude tab has to "set up peeak" first
-        if (st.get("connect") or {}).get("ok"):
+        # the Notion job boards' views (2026-12-11): found here, so no Claude tab has to "set up peeak" first; through Connect
+        # Notion when it's done (2026-12-14: no Claude run), else the Notion connector on the Claude account
+        if (st.get("connect") or {}).get("ok") or _fresh("peeak_notion_mcp").status().get("connected"):
             st["boards"] = {"state": "running", "detail": "Finding your job boards in Notion (about a minute)…"}
             fv = engine().find_views(force=True)
             st["boards"] = {"ok": bool(fv.get("ok")), "detail": (f"Found {len(fv.get('views') or [])} job views"
                             + (f" · not found: {', '.join(fv['missing'])}" if fv.get("missing") else "")) if fv.get("ok")
                             else (fv.get("error") or "Not found") + " · Setup ▸ Find my job boards tries again"}
         else:
-            st["boards"] = {"ok": None, "detail": "Needs Notion on your Claude account"}
+            st["boards"] = {"ok": None, "detail": "Waits for Connect Notion (above)"}
         s = engine().set_settings({"keep_awake": True})
         auto = [n for k, n in (("auto_revisions", "fixing revisions"), ("auto_builds", "building new jobs")) if s.get(k)]
         st["defaults"] = {"ok": True, "detail": "Keeps Windows awake while work runs · " + (f"already on: {' and '.join(auto)} by itself" if auto else
@@ -3017,6 +2965,13 @@ class H(BaseHTTPRequestHandler):
                     return self.send_json(pj.set_key(body.get("key")))      # the key itself is never sent back
                 except Exception as e:
                     return self.send_json({"ok": False, "error": str(e)})
+            if u.path == "/api/media/library":    # Setup ▸ B-roll ▸ Remove on the library from settings (2026-12-14)
+                if body.get("clear") is not True:
+                    return self.send_json({"ok": False, "error": "send {\"clear\": true}"}, 400)
+                _fresh_paths().clear_library()
+                return self.send_json({"ok": True})
+            if u.path == "/api/media/picskey":    # Setup ▸ B-roll ▸ Pics.io key: saved, never sent back (2026-12-14)
+                return self.send_json(_fresh("peeak_media").save_pics_key(body.get("key")))
             if u.path in ("/api/media/reveal", "/api/media/picsio/get", "/api/media/folders"):   # the Media tab, Setup
                 pm = media()
                 if u.path == "/api/media/folders":
@@ -3378,16 +3333,8 @@ class H(BaseHTTPRequestHandler):
                     notes.append(n)
                     save_notes(pdir, notes)
                 return self.send_json({"ok": True, "note": n})
-            if u.path == "/api/post":             # Approve & post (Manual upload): export the hooks that go up, open folder + Frame.io
-                idx = load_index(pdir)
-                tls = [t for t in (body.get("timelines") or [t for t in idx["timelines"] if re.match(r"(?i)^H\d+$", t)]) if t in idx["timelines"]]
-                if not tls:
-                    return self.send_json({"error": "no hooks to post"}, 400)
-                try:
-                    j = start_job("post", body["project"], post_job, timelines=tls)
-                except RuntimeError as e:
-                    return self.send_json({"error": str(e)}, 409)
-                return self.send_json(job_view(j))
+            if u.path == "/api/post":             # Approve & post: removed 2026-12-14 (the user: "really buggy"); Batch export stays
+                return self.send_json({"error": "Approve & post was taken out of peeak. (1.0.29): use ⤓ Batch export on Home to export and name the videos"}, 410)
             if u.path == "/api/post/done":        # "Uploaded": the posted date in Job history, and the Notion page for the Status
                 code = job_code(body["project"])
                 return self.send_json(engine().mark_posted_code(code, title=body["project"]))   # this batch's job, not the code's
@@ -3531,10 +3478,33 @@ _CK_DISPATCH = globals().get("_CK_DISPATCH", {"on": False})
 _CODE_RX = re.compile(r"(?<![A-Za-z])((?:CR|C)-\d{2,4})(?!\d)", re.I)
 
 
+_JOBS_SIG = globals().get("_JOBS_SIG", {})
+
+
+def _jobs_changed(path):
+    """True when jobs.json holds other jobs (or errors) than the last time it was looked at here; its time alone doesn't count
+    (final review 2026-12-14: with a Notion key every /api/control and /api/jobs/list read saves it again)."""
+    d = jload(path, {}) or {}
+    sig = hashlib.sha1(json.dumps([d.get("jobs"), d.get("errors")], sort_keys=True, default=str).encode("utf-8")).hexdigest()
+    if _JOBS_SIG.get(path) == sig:
+        return False
+    _JOBS_SIG[path] = sig
+    return True
+
+
 def _ck_change(root, names):
     if root == APPDATA_PEEAK:                   # the engine's own state (its builds' and revisions' steps)
         if names and not any(os.path.basename(n).lower() in ("engine_state.json", "night.json") for n in names):
             return
+        _CK_PENDING.add("*")
+        _CK_EV.set()
+        return
+    if root == HERE:                            # the job list (a Notion read) and the pings (a tab's "Job ready"), 2026-12-14:
+        base = {os.path.basename(n).lower() for n in names or []}
+        if names and not base & {"jobs.json", "notifications.json"}:
+            return                              # Control used to wait up to 15 s, or a status change went unseen until then
+        if base == {"jobs.json"} and not _jobs_changed(os.path.join(HERE, "jobs.json")):
+            return                              # the same jobs saved again (a page's own read): no push, or pages reload in a loop
         _CK_PENDING.add("*")
         _CK_EV.set()
         return
@@ -3632,8 +3602,8 @@ def start_watch():
         import peeak_watch
         os.makedirs(os.path.join(HERE, "requests"), exist_ok=True)
         roots = [_fresh_paths().work_root(), _capcut_root(), PREVIEWS,
-                 os.path.join(HERE, "requests"), APPDATA_PEEAK]
-        peeak_watch.watch(roots, _ck_change, flat=(APPDATA_PEEAK, os.path.join(HERE, "requests")))
+                 os.path.join(HERE, "requests"), APPDATA_PEEAK, HERE]
+        peeak_watch.watch(roots, _ck_change, flat=(APPDATA_PEEAK, os.path.join(HERE, "requests"), HERE))
         _CK_TOUCH["__on"] = True
         if not _CK_DISPATCH.get("on"):         # one pusher per process, also after an in-place reload
             _CK_DISPATCH["on"] = True

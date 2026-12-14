@@ -42,8 +42,9 @@ DEFAULTS = {"fast_revisions": True, "chrome_profile": "Default", "notes_settle_s
             "auto_prep": True,      # peeak_engine.intake_tick: every new clip job is downloaded and prepped as it lands (user, 2026-11-24)          # peeak_learn.py: after each fixed revision, a small worker turns the notes into lessons
             "ai_mcp_prefix": "mcp__claude_ai_Higgsfield_AI",   # the Higgsfield connector, as a headless run names it (its balance; Topaz goes through the CLI)
             "ai_gen_prefix": "mcp__claude_ai_Revana",   # the generator since 2026-11-27 (the lead): every AI image and video on Revana
-            "broll_source": "picsio"}   # B-roll mainly from (user 2026-11-26): picsio | folder (Media folders); the other is the fallback
-# "checks": per round (user via BETA-01, 2026-11-23): thorough | balanced | fastest; tools\job_limits.py reads it
+            "broll_source": "picsio"}   # B-roll mainly from (user 2026-11-26): picsio | folder (Setup ▸ B-roll); the other is the fallback
+# "checks": Setup ▸ Checks (2026-12-14): express | thorough (balanced/fastest of before read as express); tools\job_limits.py
+# reads it too. checks_text() turns it into the build's and the fix round's QA instructions.
 import threading as _th
 _STATE_LOCK = globals().get("_STATE_LOCK", _th.RLock())          # several revisions or builds at once write the same state file: one writer at a time
 HOOKS = {}                         # set by review_server each beat: "prep" (get a revision round ready while its comments settle)
@@ -177,11 +178,9 @@ def settings(saved=None):
         s["cache_keep_days"] = DEFAULTS["cache_keep_days"]
     if not re.match(r"^mcp__[A-Za-z0-9_\-]+$", str(s.get("ai_mcp_prefix") or "")):
         s["ai_mcp_prefix"] = DEFAULTS["ai_mcp_prefix"]
-    if str(s.get("checks") or "").lower() not in ("thorough", "balanced", "fastest"):
-        s["checks"] = "thorough"
+    s["checks"] = _clean_checks(s.get("checks"))
     if s.get("broll_source") not in ("picsio", "folder"):   # tools\job_limits.py and broll_suggest.py read it (R-BROLL-04)
         s["broll_source"] = "picsio"
-    s["checks"] = str(s["checks"]).lower()
     # the two mother tabs' names (Setup ▸ Claude tabs, user 2026-11-27: "whatever tab name we want as long as its existing in
     # claude"); requests go only to the tab of that name. The old built-in names (before 1.0.11, never typed by anyone) give
     # way to the new ones, so no one is sent to a BETA-01 or OPTIMUM PRIDE tab they don't have.
@@ -316,7 +315,8 @@ def record(jobs, at=None):
                     e["events"] = e["events"][-60:]
                     changes.append((j.get("code"), field, old, new))
                 e[field] = new
-        if not e.get("posted") and _has(j.get("status"), "in review") and e["events"]:
+        if not e.get("posted") and (_has(j.get("status"), "in review") or _has(j.get("status"), "lead editor review")
+                                         or _has(j.get("status"), "strategist review")) and e["events"]:
             e["posted"] = at              # first seen turning In Review (by peeak. or by hand)
         if not e.get("uploaded") and (_has(j.get("status"), "uploaded") or _has(j.get("stage"), "uploaded")) and e["events"]:
             e["uploaded"] = at
@@ -894,10 +894,10 @@ def poll_review(pj, reader):
     due = []
     for j in jobs:
         code, link = j.get("code"), j.get("frame_link")
-        if not code or not link or j.get("ai") or j.get("kind") not in ("review", "revision"):
+        if not code or not link or j.get("ai") or j.get("kind") not in ("review", "lead_review", "strat_review", "revision"):
             continue
         last = _REVIEW["last"].get(link, 0)     # per share (each batch's job has its own), not per code
-        if time.time() - last >= (REVIEW_EVERY_S if j.get("kind") == "review" else REVISION_READ_S):
+        if time.time() - last >= (REVIEW_EVERY_S if j.get("kind") != "revision" else REVISION_READ_S):
             due.append((last, code, link, j.get("title")))
     if not due:
         return
@@ -1106,7 +1106,7 @@ def _run_revision(key, r):
                                       standing=_standing(code, r.get("title")), answer=_answer_text(r), prep=_prep_text(r),
                                       brief=_brief_text(code, r.get("title"))) + _retry_text(r.get("auto_retries"), r.get("last_stop"))
                     + _where(code, r.get("title"))
-                    + _fast()[0],
+                    + _fast()[0] + checks_text("revision"),
                     what="revision", job=code, timeout=3 * 3600, on_line=on, extra=["--permission-mode", "auto"], finish="ENGINE_RESULT",
                     model=_fast()[1] or ("sonnet" if r.get("prep_all_quick") and not r.get("answer") else None), env=_fast()[2])
         txt = res.get("text") or ""
@@ -1136,7 +1136,7 @@ def _run_revision(key, r):
             out["unanswered"] = unanswered
         miss = f" · {len(unanswered)} note(s) it didn't answer are open in peeak." if unanswered else ""
         _set_rev(key, state="done" if ok else "failed", ended=now(), result=out or {"ok": False, "error": res.get("error") or txt[-400:]},
-                 secs=res.get("secs"), step=("Fixed in V1: watch it, then Approve & post" + miss) if ok else f"Needs you: {(out or {}).get('needs_you') or _ended_why(res)}")
+                 secs=res.get("secs"), step=("Fixed in V1: watch it, then export it (Batch export)" + miss) if ok else f"Needs you: {(out or {}).get('needs_you') or _ended_why(res)}")
         final = True                       # written: what follows only reports, it can't undo the round
         _mem(code, "revision", _mem_result("Revision round", ok, out, res), r.get("title"), project=(out or {}).get("project"))
         if ok:
@@ -1144,7 +1144,7 @@ def _run_revision(key, r):
             n = out.get("notes_done_n", out.get("notes_done", "?"))
             dec = len(out.get("decided") or [])
             _ping(f"Fix ready · {code}", f"{n} note(s) fixed in V1{f', {dec} decided for you' if dec else ''}"
-                  f"{f', {len(unanswered)} not answered (open in peeak.)' if unanswered else ''}. Watch it in peeak., then Approve & post.", "done",
+                  f"{f', {len(unanswered)} not answered (open in peeak.)' if unanswered else ''}. Watch it in peeak., then export it (Batch export).", "done",
                   project=_round_project(r, out))
         else:
             _ask_phone("revision", key, code, out, str((out or {}).get("needs_you") or res.get("error") or "the revision didn't finish"))
@@ -1244,6 +1244,39 @@ never generate one: that note ends open, flagged to the user in its reply with w
 real options, and the rest of the round goes on. Never a real person's face, the creator or a brand label from anywhere but
 real footage either way."""
 FAST_ENV = {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}     # helpers on the faster model in fast rounds
+
+
+def _clean_checks(v):
+    """Setup ▸ Checks: "express" or "thorough" (the default). The old levels: balanced and fastest both meant fewer checks."""
+    v = str(v or "").strip().lower()
+    return "express" if v in ("express", "balanced", "fastest") else "thorough"
+
+
+ANOMALIES = ("black or frozen frames, flashes and stray frames, jump cuts, audio pops, clipping, dropouts and silence gaps, "
+             "lip-sync drift, captions off-screen, overlapping or cut off, a clip at the wrong scale or aspect, missing or offline media")
+
+
+def checks_text(kind, level=None, fast=None):
+    """The QA part of a build ("build") or a fix round ("revision") for Setup ▸ Checks (2026-12-14, the user: "express
+    generation where the checkers will only do 1 check for QA, then we have the thorough one, where it checks it thoroughly
+    for any anomalies"). The machine gate (tools\\qc_project.py) runs either way. A fix round in the fast lane (Setup, on by
+    default; the user 2026-11-25: "Drop them for speed") gets nothing added: Thorough's sweep joins fix rounds only with it off."""
+    level = _clean_checks(level if level is not None else settings().get("checks"))
+    if kind == "build":
+        if level == "express":
+            return ("ONE quality check (EXPRESS CHECKS, Setup ▸ Checks): no strategist review rounds; run the gate "
+                    "(tools\\qc_project.py) and one quality-checker pass, fix what that pass FAILs, and stop: no second review "
+                    "round. The gate still decides PASS.")
+        return ("the strategist reviews (2 by default, a third only if review 2 still has a MUST, never more), then one final QA "
+                "by the quality checker. THOROUGH CHECKS (Setup ▸ Checks): in that QA the quality checker also goes through every "
+                f"timeline frame by frame for anomalies ({ANOMALIES}), and after each fix it checks again until it passes.")
+    if fast is None:
+        fast = settings().get("fast_revisions", True)
+    if level == "express" or fast:
+        return ""
+    return ("\nTHOROUGH CHECKS (Setup ▸ Checks): after this round's fixes the quality checker runs on every changed timeline, also "
+            f"for quick_fix changes, and goes through it frame by frame for anomalies ({ANOMALIES}); fix what it finds and check "
+            "again until it passes.")
 
 
 def _fast():
@@ -1378,8 +1411,7 @@ http://127.0.0.1:{port}/api/download/batch with {{"files": [{{"file_id", "name",
 resumes dropped connections, and answers with one result per file; wait for that answer), {stock}
 {standing}{answer}{brief}
 No questions (decide from the strategist profile and the brief, list each as "Decided for you").
-Build per PR-ENGINE-02 and PR-STUDIO-01 steps 3-8: finish the whole video first, then the strategist reviews (2 by default, a third
-only if review 2 still has a MUST, never more), then one final QA by the quality checker.
+Build per PR-ENGINE-02 and PR-STUDIO-01 steps 3-8: finish the whole video first, then {reviews}
 No exports, no uploads, V1 only, never Notion or Frame.io.
 One project only (the user, 2026-11-23: "only make v1 ... dont make another version, apply the changes to v1 only"): every fix
 round (the machine strategist, the quality checker, gate warnings) goes into V1 in place (quick_fix --write --in-place, the editor
@@ -1548,14 +1580,39 @@ def _count_standing(out):
         pass
 
 
+# Where a job has to be for a stopped round's question to still matter (2026-12-14, the user: "I fixed the issue in Claude, and
+# then the control in peeak still hasn't updated"; CR-105's build question stayed after the job was Uploaded)
+STILL_ASKS = {"build": ("new", "doing"), "revision": ("revision",)}
+
+
+def _job_kinds():
+    """({page id (no dashes): the job's tab}, when that list was read) from the last job list (jobs.json; no Notion call)."""
+    d = jload(os.path.join(HERE, "jobs.json"), {}) or {}
+    js = d.get("jobs") or []
+    return {str(j.get("id") or "").replace("-", ""): j.get("kind") for j in js if isinstance(j, dict) and j.get("id")}, _ts(d.get("updated"))
+
+
+def _moved_on(kind, key, r, kinds):
+    """The job left the place its round stopped in (Notion says so), or it's gone from a job list read after the round stopped
+    (a board that didn't read keeps its rows, so gone is gone: off your boards): the question is history."""
+    tabs, read_at = kinds
+    now = tabs.get(str(key or "").replace("-", ""))
+    if now:
+        return now not in STILL_ASKS.get(kind, ())
+    ended = _ts(r.get("ended"))
+    return bool(read_at and ended and read_at > ended + 60)
+
+
 def questions():
-    """Every "needs you" the engine is waiting on: a revision round or a build that stopped with a question."""
+    """Every "needs you" the engine is waiting on: a revision round or a build that stopped with a question, while its job is
+    still where it stopped."""
     out = []
     st = _state()
+    kinds = _job_kinds()
     for kind, rows in (("revision", st.get("revisions") or {}), ("build", st.get("builds") or {})):
         for key, r in rows.items():
             res = r.get("result") or {}
-            if r.get("state") == "failed" and res.get("needs_you"):
+            if r.get("state") == "failed" and res.get("needs_you") and not _moved_on(kind, key, r, kinds):
                 out.append({"kind": kind, "key": key, "code": r.get("code"), "title": r.get("title"), "question": res.get("needs_you"),
                             "project": res.get("project") or r.get("project"), "at": r.get("ended"),
                             "options": _options(res, res.get("needs_you"))})   # one-tap answers (the Control panel, the phone)
@@ -2169,6 +2226,7 @@ def _run_build(key, job):
                         _set_build(key, step=f"{c.get('name')}: {str(inp.get('description') or inp.get('command') or inp.get('file_path') or '')[:120]}")
         _set_build(key, step="Reading this strategist's notes and peeak.'s lessons")
         res = W.run(BUILD_PROMPT.format(code=code, title=job.get("title"), url=job.get("url"), port=_port(), stock=stock_text(code),
+                                        reviews=checks_text("build"),
                                         standing=_standing(code, job.get("title")), answer=_answer_text((_state().get("builds") or {}).get(key) or {}),
                                         brief=_brief_text(code, job.get("title")))
                     + _where(code, job.get("title"))
@@ -2732,30 +2790,8 @@ FINDME_PROMPT = """Use the Notion tool notion-get-users once to search the works
 search query; ask for up to 20 users). Then reply with just the word DONE. Do nothing else."""
 
 
-def find_me(name):
-    """First run (2026-11-23: the user ID was the friends' hurdle at login): the editor types their Notion name and peeak.'s
-    background Claude looks them up with the Notion connector (read-only, users only). Returns {"ok", "users": [{id, name,
-    email}]} for the editor to pick from."""
-    import peeak_worker as W
-    q = re.sub(r"[^\w .'\-]", "", str(name or ""), flags=re.U).strip()[:60]
-    if len(q) < 2:
-        return {"ok": False, "error": "type at least 2 letters of your name"}
-    if not W.auth().get("signed_in"):
-        return {"ok": False, "error": "sign in to Claude first (the step before), then peeak. can look you up", "need_signin": True}
-    answers = []
-
-    def on(ev):
-        for c in (ev.get("message") or {}).get("content") or []:
-            if isinstance(c, dict) and c.get("type") == "tool_result":
-                cont = c.get("content")
-                if isinstance(cont, list):
-                    cont = "".join(x.get("text", "") for x in cont if isinstance(x, dict))
-                answers.append(str(cont or ""))
-    r = W.run(FINDME_PROMPT.format(q=q), what="find editor", model="haiku", timeout=240, on_line=on,
-              tools=["mcp__claude_ai_Notion__notion-get-users"],
-              extra=["--disallowedTools", "Bash,PowerShell,Agent,Task,Write,Edit,NotebookEdit,WebFetch,WebSearch,Read,Grep,Glob"])
-    if r.get("limited"):
-        return {"ok": False, "error": "Claude's usage limit is reached right now: try again later, or paste your ID below"}
+def _users_from(texts):
+    """[{id, name, email}] from notion-get-users answers (people only, never bots), each user once."""
     users, seen = [], set()
 
     def walk(v):
@@ -2770,7 +2806,7 @@ def find_me(name):
         elif isinstance(v, list):
             for x in v:
                 walk(x)
-    for txt in answers:
+    for txt in texts:
         m = re.search(r"saved to (.+?\.txt)", txt)
         try:
             walk(json.loads(open(m.group(1), encoding="utf-8").read() if m else txt))
@@ -2778,6 +2814,108 @@ def find_me(name):
             for mm in re.finditer(r'"id"\s*:\s*"(?:user://)?([0-9a-f\-]{32,36})"[^{}]*?"name"\s*:\s*"([^"]+)"(?:[^{}]*?"email"\s*:\s*"([^"]*)")?', txt):
                 if mm.group(1) not in seen:
                     seen.add(mm.group(1)); users.append({"id": mm.group(1), "name": mm.group(2), "email": mm.group(3) or ""})
+    return users
+
+
+def _mcp():
+    """peeak_notion_mcp when Connect Notion is done on this PC, else None."""
+    try:
+        import peeak_notion_mcp as M
+        return M if M.status().get("connected") else None
+    except Exception:
+        return None
+
+
+def _find_me_mcp(q):
+    """The editor's Notion user through Notion's own sign-in (2026-12-14: no Claude run, no admin). None = not connected."""
+    M = _mcp()
+    if not M:
+        return None
+    return _users_from([M.call("notion-get-users", {"query": q, "page_size": 20})])
+
+
+def _fetch_text(M, ref):
+    """A notion-fetch answer's text (the answer is JSON with "text"; older answers are the text itself)."""
+    t = M.call("notion-fetch", {"id": ref})
+    try:
+        d = json.loads(t)
+        return str(d.get("text") or t) if isinstance(d, dict) else t
+    except ValueError:
+        return t
+
+
+DB_TAG = re.compile(r'<database url=\\?"([^"\\]+)\\?"')
+
+
+def _find_views_mcp():
+    """[{board, view, url}] for WANT_VIEWS, found through Notion's own sign-in: search each board by its exact title, fetch it
+    (a database lists its views; a page holds the job database, Content Pipeline's under "All Concepts"), and keep only links
+    Notion named with the wanted view's name. None = not connected."""
+    M = _mcp()
+    if not M:
+        return None
+    found = {}
+    for board, wanted in WANT_VIEWS.items():
+        try:
+            res = json.loads(M.call("notion-search", {"query": board})).get("results") or []
+        except (ValueError, AttributeError):
+            res = []
+        hits = [r for r in res if isinstance(r, dict) and str(r.get("title") or "").strip() == board]
+        hits.sort(key=lambda r: r.get("type") != "database")      # a database first: its answer has the views
+        for hit in hits[:3]:
+            texts = [_fetch_text(M, hit.get("id"))]
+            if not _view_names(texts):                            # a page: the job database inside it
+                body = texts[0]
+                cut = body.find("All Concepts")
+                dbs = DB_TAG.findall(body[cut:] if cut >= 0 else body) or DB_TAG.findall(body)
+                for db in dbs[:4]:
+                    t = _fetch_text(M, db)
+                    if set(_view_names([t]).values()) & set(wanted):
+                        texts.append(t)
+                        break
+            names = _view_names(texts)
+            for h, n in names.items():
+                if n in wanted and (board, n) not in found and len(h) == 32:
+                    found[(board, n)] = {"board": board, "view": n,
+                                         "url": f"view://{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:]}"}
+            if all((board, n) in found for n in wanted):
+                break
+    return [found[(b, n)] for b, ns in WANT_VIEWS.items() for n in ns if (b, n) in found]
+
+
+def find_me(name):
+    """First run (2026-11-23: the user ID was the friends' hurdle at login): the editor types their Notion name and peeak.'s
+    background Claude looks them up with the Notion connector (read-only, users only). Returns {"ok", "users": [{id, name,
+    email}]} for the editor to pick from."""
+    import peeak_worker as W
+    q = re.sub(r"[^\w .'\-]", "", str(name or ""), flags=re.U).strip()[:60]
+    if len(q) < 2:
+        return {"ok": False, "error": "type at least 2 letters of your name"}
+    try:
+        mine = _find_me_mcp(q)             # Connect Notion done: Notion answers itself, in a second (2026-12-14)
+    except Exception:
+        mine = None                        # a failed sign-in read: Claude's connector below
+    if mine is not None:
+        ql = q.lower()
+        mine.sort(key=lambda u: (ql not in u["name"].lower(), u["name"].lower()))
+        return {"ok": True, "users": mine[:12], "via": "notion"}
+    if not W.auth().get("signed_in"):
+        return {"ok": False, "error": "connect Notion first (the button above), then peeak. can look you up", "need_signin": True}
+    answers = []
+
+    def on(ev):
+        for c in (ev.get("message") or {}).get("content") or []:
+            if isinstance(c, dict) and c.get("type") == "tool_result":
+                cont = c.get("content")
+                if isinstance(cont, list):
+                    cont = "".join(x.get("text", "") for x in cont if isinstance(x, dict))
+                answers.append(str(cont or ""))
+    r = W.run(FINDME_PROMPT.format(q=q), what="find editor", model="haiku", timeout=240, on_line=on,
+              tools=["mcp__claude_ai_Notion__notion-get-users"],
+              extra=["--disallowedTools", "Bash,PowerShell,Agent,Task,Write,Edit,NotebookEdit,WebFetch,WebSearch,Read,Grep,Glob"])
+    if r.get("limited"):
+        return {"ok": False, "error": "Claude's usage limit is reached right now: try again later, or paste your ID below"}
+    users = _users_from(answers)
     ql = q.lower()
     users.sort(key=lambda u: (ql not in u["name"].lower(), u["name"].lower()))
     if not answers:
@@ -2863,10 +3001,19 @@ def find_views(force=False):
         return {"ok": False, "error": "already looking for your job boards: give it a minute"}
     if not force and time.time() - _FV["at"] < 600:
         return _FV["res"] or {"ok": False, "error": "tried a moment ago"}
-    if not W.auth().get("signed_in"):
-        return {"ok": False, "error": "sign in to Claude first (Setup ▸ Sign in to Claude)", "need_signin": True}
     _FV.update(busy=True, at=time.time())
     try:
+        try:
+            mine = _find_views_mcp()       # Connect Notion done: no Claude run (2026-12-14)
+        except Exception:
+            mine = None
+        if mine:
+            missing = [f"{b} ▸ {n}" for b, ns in WANT_VIEWS.items() for n in ns if not any(v["board"] == b and v["view"] == n for v in mine)]
+            _paths()._save_config(notion_views=mine)
+            _FV["res"] = res = {"ok": True, "views": mine, "missing": missing, "error": None, "via": "notion"}
+            return res
+        if not W.auth().get("signed_in"):
+            return {"ok": False, "error": "connect Notion first (Setup ▸ Notion ▸ Connect Notion)", "need_signin": True}
         answers = []
         r = W.run(VIEWS_PROMPT, what="find job boards", model="sonnet", timeout=420, on_line=lambda ev: _answer_texts(ev, answers),
                   tools=["mcp__claude_ai_Notion__notion-search", "mcp__claude_ai_Notion__notion-fetch", "ToolSearch"],
@@ -3515,7 +3662,7 @@ def cache_tick():
 
 
 ARCHIVE_KINDS = ("uploaded", "upload", "done")       # a job past the editor: its previews leave the player's list
-ACTIVE_KINDS = ("review", "revision", "fixing", "fixed", "building", "ready_to_review", "in_review", "in_revision", "new")
+ACTIVE_KINDS = ("review", "lead_review", "strat_review", "revision", "fixing", "fixed", "building", "ready_to_review", "in_review", "in_revision", "new")
 _ARCH = globals().get("_ARCH", {"t": 0})
 
 

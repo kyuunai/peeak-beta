@@ -878,6 +878,19 @@ html[data-style="material"] input[type=checkbox]:not(:checked){background:transp
 .wzuser{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:9px 12px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--text);cursor:pointer;font:inherit;text-align:left}
 .wzuser:hover{border-color:var(--accent);background:var(--sel-bg)}
 .wzuser span{font-size:calc(12px * var(--ts));color:var(--muted)}
+.wzopts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+.wzopt{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);cursor:pointer;font:inherit;text-align:left}
+.wzopt:hover{border-color:var(--accent)}
+.wzopt.on{border-color:var(--accent);background:var(--sel-bg);box-shadow:0 0 0 1px var(--accent) inset}
+.wzopt span{font-size:calc(12.5px * var(--ts));color:var(--muted)}
+.wzrec{font-size:calc(11px * var(--ts));font-weight:500;color:var(--accent);margin-left:4px}
+.hsrc{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 4px}
+.hsrcopt{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);cursor:pointer}
+.hsrcopt:has(input:checked){border-color:var(--accent);background:var(--sel-bg)}
+.hsrcopt input{margin-top:3px;accent-color:var(--accent)}
+.hsrcopt small{display:block;color:var(--muted);font-size:calc(12px * var(--ts));margin-top:2px}
+.hsub4{margin:14px 0 6px;font-size:calc(13px * var(--ts));font-weight:600;color:var(--muted)}
+.wzsub{margin:18px 0 4px;font-size:calc(15px * var(--ts));font-weight:600}
 .wzmore{margin-top:12px}.wzmore summary{cursor:pointer;color:var(--muted);font-size:calc(13px * var(--ts))}
 .wzsteps{margin:8px 0 10px;padding-left:20px;line-height:1.7}
 .wzsum{margin:12px 0;display:flex;flex-direction:column;gap:6px;font-size:calc(14px * var(--ts))}
@@ -1401,3 +1414,19 @@ body.focus.composing #cbox > :not(#composer){display:none !important}
   background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px var(--shadow)}
 #viewmenu label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:calc(12.5px * var(--ts));color:var(--muted)}
 #viewmenu select{max-width:170px}
+
+/* ---------- the cleaner player (2026-12-14, the user: "improve the UI interface inside the player") ---------- */
+html .ctl .btn.playbtn{width:36px;height:36px;border-radius:50%;padding:0;font-size:14px;display:inline-flex;align-items:center;justify-content:center;
+  background:var(--accent);border:1px solid var(--accent);color:#fff}
+html .ctl .btn.playbtn:hover{filter:brightness(1.12)}
+.ctl .fstep{display:inline-flex}
+.ctl .fstep .btn{border-radius:0;padding-left:9px;padding-right:9px}
+.ctl .fstep .btn:first-child{border-radius:7px 0 0 7px}
+.ctl .fstep .btn + .btn{border-radius:0 7px 7px 0;margin-left:-1px}
+.ctl #fr{color:var(--muted);margin-left:-2px}
+.ctl #rate{width:auto}
+/* nothing routine on the picture or the controls: the cooking card already says jobs are running (a warning still shows),
+   the changelog leaf lives on Home, and the cooking pill sits in the stage's top corner instead of on the track bar */
+body:not(:has(#home.show)) #engbanner:not(.warn){display:none}
+body:not(:has(#home.show)) #leafbtn{display:none}
+body:not(:has(#home.show)) #ckpill{bottom:auto;top:52px}   /* the stage's top corner, clear of the track bar */
