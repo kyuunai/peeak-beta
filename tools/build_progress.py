@@ -199,7 +199,9 @@ def scan(folder):
         add("editor", False, LABELS["editor"] + f" (fix round {nx})", nx)
         add("gate", False, LABELS["gate"] + f" (fix round {nx})", nx)
     qcs = [f for q in [os.path.join(st, f"r{n}", "qc_final") for n in rounds] + [os.path.join(st, "qc_final")]
-           for f in glob.glob(os.path.join(q, "*.md")) if not f.endswith("_debug.md")]
+           for f in glob.glob(os.path.join(q, "*.md"))
+           # 2026-12-14 (CR-105): the gate run by the quality checker writes qc_report.md here too; that is not its report
+           if not f.endswith("_debug.md") and os.path.basename(f).lower() != "qc_report.md"]
     add("quality", bool(qcs), files=qcs)
     newest = projects[0][0] if projects else ""
     idx = os.path.join(PREVIEWS, newest, "index.json") if newest else ""

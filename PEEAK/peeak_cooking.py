@@ -172,12 +172,18 @@ def job_folder(code, title=None):
     """The job's work folder: the new-job watch's prepped folder, else <folder.work>\\*_<code>. With the job's title, only its
     batch's folder (2026-12-04: codes repeat across batches); without one, the newest batch of that code (what's shown)."""
     preps = [v.get("folder") for v in ((jload(WATCH, {}) or {}).get("prepped") or {}).values() if v.get("code") == code and v.get("folder")]
-    folder = next(iter(_this_job(preps, code, title)), None)
-    if folder and os.path.isdir(folder):
-        return folder
     found = [p for p in _paths.job_dirs(code) if os.path.isdir(p)]     # month folders too (friends' bug report, 2026-12-01)
-    found = _this_job(found, code, title)
-    return found[0] if found else None
+    import peeak_key as K
+    if K.batch(title):
+        folder = next((p for p in _this_job(preps, code, title) if os.path.isdir(p)), None)
+        if folder:
+            return folder
+        found = _this_job(found, code, title)
+        return found[0] if found else None
+    # no batch known: the newest folder of the code, prepped or not (2026-12-14: the watch had prepped only Batch 46_CR-105,
+    # from November, so the pot showed its old steps while Batch 44_CR-105 was being built)
+    every = list(dict.fromkeys(p for p in _this_job(preps + found, code, None) if os.path.isdir(p)))
+    return max(every, key=lambda p: (os.path.getmtime(p), -every.index(p))) if every else None
 
 
 def _strat_done(st, i):
@@ -412,7 +418,11 @@ def chat_builds(feed, now, covered):
             continue
         seen.add(code)
         at = ts(i.get("at")) or now
-        st = build_state(feed, code, at, at, now, i.get("text") or "the editor is on it")
+        # 2026-12-14 (CR-105 in Batch 44 and Batch 46): the ping's batch picks the job's folder; without one the newest
+        # batch of the code was counted, so the pot showed the other batch's old steps
+        import peeak_key as K
+        title = next((t for t in (i.get("project"), i.get("title"), i.get("text")) if K.batch(t)), None)
+        st = build_state(feed, code, at, at, now, i.get("text") or "the editor is on it", title)
         if st is None:
             continue
         done, failed, text, stalled, steps = st

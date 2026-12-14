@@ -2,6 +2,11 @@
 
 The version is in `VERSION`; the start screen and `/api/build` show it. Newest first. The 🍃 in peeak.'s bottom-left corner shows the short version (`changelog.json`: new, adjusted, fixed).
 
+## 1.0.30 (2026-12-14)
+
+- **The progress pot follows the right batch** (user: "the pot in Peak reads the old CR105 project ... while the new one isn't being read"): with two jobs of the same code (CR-105 in Batch 44 and Batch 46), the pot showed the old batch's steps. A build started from a chat now passes the batch named in its "Job started" ping (`peeak_cooking.chat_builds`), and without a batch the newest folder of the code wins over an old prepped one (`peeak_cooking.job_folder`). The quality step no longer counts the gate's `qc_report.md` as its report (`tools\build_progress.py`).
+- Tests: `tests\test_pot_batch.py`; `tests\test_tab_finished.py` (a stopped build finished by hand is ready to review, not "Needs you"); the AI claim test waits up to 15 s on a busy PC.
+
 ## 1.0.29 (2026-12-14)
 
 - **Ready for friends** (user: "simpler setup ... Notion without admin keys ... B-roll empty ... remove Frame.io posting ... live Control ... Notion's new Strategist Review / Lead Editor Review"):
